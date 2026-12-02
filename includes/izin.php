@@ -131,7 +131,7 @@ function userDb(): ?array
         return $cache;
     }
     $cache = dbOne(
-        'SELECT id, username, nama_lengkap, role, akses, aktif FROM users WHERE id = ?',
+        'SELECT id, username, nama_lengkap, role, akses, hapus, aktif FROM users WHERE id = ?',
         [$id]
     );
     return $cache;
@@ -167,6 +167,51 @@ function bolehMenu(string $menu): bool
     return in_array($menu, aksesSaya(), true);
 }
 
+/**
+ * Daftar menu yang isinya boleh DIHAPUS oleh akun ini.
+ *
+ * Dipisah dari aksesSaya() karena melihat dan menghapus adalah dua keputusan
+ * yang berbeda: sebagian besar akun yang boleh membuka sebuah menu tidak
+ * boleh menghapus isinya.
+ *
+ * Kolom kosong berarti tidak boleh menghapus apa pun. Itu yang membuat
+ * migrasi 026 tidak mengubah perilaku akun mana pun yang sudah ada: hak ini
+ * hanya muncul setelah admin mencentangnya.
+ */
+function hapusSaya(): array
+{
+    $u = userDb();
+    if ($u === null) {
+        return [];
+    }
+
+    $semua = array_keys(menuIzin());
+
+    if ($u['role'] === 'admin') {
+        return array_merge($semua, menuAdminSaja());
+    }
+
+    // Peran "viewer" tidak menghapus apa pun, berapa pun isi kolomnya.
+    // Kalau tidak dijaga di sini, menurunkan peran seseorang jadi viewer
+    // tidak akan mencabut hak hapus yang sudah tercentang.
+    if ($u['role'] === 'viewer') {
+        return [];
+    }
+
+    $daftar = (!isset($u['hapus']) || $u['hapus'] === null || $u['hapus'] === '')
+        ? null
+        : json_decode($u['hapus'], true);
+    if (!is_array($daftar) || !$daftar) {
+        return [];
+    }
+
+    /* Dipotong dua kali: hanya menu yang dikenal, DAN hanya menu yang boleh
+     * dibuka akun ini. Hak menghapus di menu yang tidak bisa ia lihat tidak
+     * berarti apa-apa, dan mencabut aksesnya harus ikut mencabut hak
+     * hapusnya tanpa admin perlu ingat mengubah dua kolom. */
+    return array_values(array_intersect($daftar, $semua, aksesSaya()));
+}
+
 /** Boleh mengubah data? Peran "viewer" tidak, di menu mana pun. */
 function bolehTulis(): bool
 {
@@ -175,18 +220,17 @@ function bolehTulis(): bool
 }
 
 /**
- * Boleh menghapus catatan? Hanya admin.
+ * Boleh menghapus catatan di menu ini?
  *
  * Dipisah dari bolehTulis() karena operator memang perlu mencatat dan
  * mengubah, tapi penghapusan menggeser stok dan menghilangkan barisnya dari
- * seluruh layar — kekeliruannya baru ketahuan saat stok opname.
+ * seluruh layar — kekeliruannya baru ketahuan saat stok opname. Karena itu
+ * haknya diberikan per menu, bukan sekaligus: boleh membatalkan catatan
+ * barang keluar yang salah tidak berarti boleh menghapus master barang.
  */
-function bolehHapus(): bool
+function bolehHapus(string $menu): bool
 {
-    // Perannya dibaca dari userDb(), bukan lewat adalahAdmin() di auth.php:
-    // berkas ini juga dipakai tools/uji_menu.php yang tidak memuat auth.
-    $u = userDb();
-    return $u !== null && $u['role'] === 'admin';
+    return in_array($menu, hapusSaya(), true);
 }
 
 /**
@@ -201,10 +245,19 @@ function bolehHapus(): bool
  *
  * Pengisian hasil hitungan stok opname TIDAK termasuk di sini — itu memang
  * pekerjaan petugas gudang, dan endpoint-nya terpisah.
+ *
+ * Sejak hak hapus bisa diberikan per menu, ini TIDAK ikut: menghapus baris
+ * yang salah meninggalkan jejak di log dan baris penggantinya dicatat baru,
+ * sedangkan menimpa qty pada baris lama menggeser stok tanpa meninggalkan
+ * apa pun di daftar. Yang diminta adalah hak menghapus, jadi hanya itu yang
+ * diberikan.
  */
 function bolehUbahCatatan(): bool
 {
-    return bolehHapus();
+    // Dibaca dari userDb(), bukan lewat adalahAdmin() di auth.php: berkas ini
+    // juga dipakai tools/uji_menu.php yang tidak memuat auth.
+    $u = userDb();
+    return $u !== null && $u['role'] === 'admin';
 }
 
 /**
@@ -292,6 +345,7 @@ function petaEndpoint(): array
         'keterangan/delete.php'   => ['@keterangan', true, true],
 
         'aktivitas/list.php'      => ['aktivitas',  false],
+        'aktivitas/delete.php'    => ['aktivitas',  true, true],
         'sistem/galat.php'        => ['aktivitas',  false],
 
         'pengguna/list.php'       => ['pengguna',   false],
@@ -407,7 +461,9 @@ function periksaIzinApi(): void
         jsonError('Akun ini hanya bisa melihat, tidak bisa mengubah data. '
             . 'Bila haknya baru diubah, muat ulang halaman.', 403);
     }
-    if ($hapus && !bolehHapus()) {
-        jsonError('Menghapus catatan hanya bisa dilakukan admin.', 403);
+    if ($hapus && ($menu === null || !bolehHapus($menu))) {
+        jsonError('Akun ini tidak boleh menghapus catatan di menu "'
+            . ($menu === null ? '?' : $menu) . '". Mintalah admin mencentang '
+            . 'hak hapus menu itu di pengaturan akun.', 403);
     }
 }

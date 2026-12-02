@@ -35,7 +35,9 @@ $entitas = ambilStr($_GET, 'entitas', 50);
 $user    = ambilInt($_GET, 'user', 0);
 $page    = ambilHalaman();
 
-$where  = ['1=1'];
+/* Baris yang sudah disingkirkan tidak muncul di mana pun. Soft delete, jadi
+ * datanya masih ada di tabel dan bisa dikembalikan lewat SQL bila keliru. */
+$where  = ['a.deleted_at IS NULL'];
 $params = [];
 
 if ($q !== '') {
@@ -106,14 +108,16 @@ unset($r);
 
 /* --- Pilihan filter, dibangun dari isi log yang benar-benar ada -------- */
 $opsiAksi = [];
-foreach (dbAll('SELECT DISTINCT aksi FROM activity_log ORDER BY aksi') as $o) {
+foreach (dbAll('SELECT DISTINCT aksi FROM activity_log
+                 WHERE deleted_at IS NULL ORDER BY aksi') as $o) {
     $opsiAksi[] = [
         'nilai' => $o['aksi'],
         'label' => labelAksi($o['aksi']),
     ];
 }
 $opsiModul = [];
-foreach (dbAll('SELECT DISTINCT entitas FROM activity_log ORDER BY entitas') as $o) {
+foreach (dbAll('SELECT DISTINCT entitas FROM activity_log
+                 WHERE deleted_at IS NULL ORDER BY entitas') as $o) {
     $opsiModul[] = ['nilai' => $o['entitas'], 'label' => modulAktivitas($o['entitas'])];
 }
 $opsiUser = dbAll(

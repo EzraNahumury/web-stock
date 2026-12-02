@@ -64,6 +64,10 @@ function userSaatIni(): ?array
         'role'         => (string)($db['role'] ?? ($_SESSION['role'] ?? 'operator')),
         'akses'        => aksesSaya(),
         'boleh_tulis'  => bolehTulis(),
+        // Menu yang isinya boleh dihapus akun ini. Layar memakainya untuk
+        // memutuskan tombol hapus mana yang digambar; yang menegakkan tetap
+        // periksaIzinApi(), bukan daftar ini.
+        'boleh_hapus'  => hapusSaya(),
     ];
 }
 

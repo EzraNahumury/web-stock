@@ -17,7 +17,7 @@ wajibMetode('GET');
 wajibAdminApi();
 
 $rows = dbAll('
-    SELECT id, username, nama_lengkap, role, akses, aktif, last_login_at, created_at
+    SELECT id, username, nama_lengkap, role, akses, hapus, aktif, last_login_at, created_at
       FROM users
      ORDER BY role, username');
 
@@ -34,6 +34,14 @@ foreach ($rows as &$r) {
     $akses = ($r['akses'] === null || $r['akses'] === '') ? null : json_decode($r['akses'], true);
     $r['akses'] = is_array($akses) ? array_values(array_intersect($akses, $menuSah)) : [];
 
+    /* Hak hapus. Admin menghapus di mana saja karena perannya, jadi layarnya
+     * menampilkan seluruh menu tercentang dan tidak bisa diubah; peran lain
+     * memakai daftar tersimpan, dipotong ke menu yang memang bisa ia buka. */
+    $hapus = (!isset($r['hapus']) || $r['hapus'] === null || $r['hapus'] === '')
+        ? null
+        : json_decode($r['hapus'], true);
+    $r['hapus'] = is_array($hapus) ? array_values(array_intersect($hapus, $menuSah)) : [];
+
     if ($r['role'] === 'admin') {
         $r['akses_efektif'] = array_merge($menuSah, menuAdminSaja());
     } elseif ($r['akses']) {
@@ -41,6 +49,20 @@ foreach ($rows as &$r) {
     } else {
         $r['akses_efektif'] = menuBawaan();
     }
+
+    /* Yang benar-benar berlaku, dipotong ke menu yang terbuka — sama persis
+     * dengan hapusSaya() di includes/izin.php. Tabel menyebut angka ini, dan
+     * angka itu harus sama dengan yang ditegakkan server. */
+    if ($r['role'] === 'admin') {
+        $r['hapus_efektif'] = array_merge($menuSah, menuAdminSaja());
+    } elseif ($r['role'] === 'viewer') {
+        $r['hapus_efektif'] = [];
+    } else {
+        $r['hapus_efektif'] = array_values(
+            array_intersect($r['hapus'], $r['akses_efektif'])
+        );
+    }
+
     $r['boleh_tulis'] = $r['role'] !== 'viewer';
 }
 unset($r);

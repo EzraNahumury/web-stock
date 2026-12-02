@@ -448,16 +448,26 @@ function bolehTulis(){
 }
 
 /**
- * Menghapus catatan hanya untuk admin.
+ * Menghapus catatan, per menu.
  *
  * Dipisah dari bolehTulis() karena operator memang perlu mencatat dan
  * mengubah; yang tidak boleh hanya menghapus. Penghapusan menggeser stok
  * dan menghilangkan barisnya dari seluruh layar, jadi kekeliruannya baru
- * ketahuan saat stok opname. Penegakannya di includes/izin.php — ini hanya
- * merapikan tampilan.
+ * ketahuan saat stok opname.
+ *
+ * Haknya per menu, bukan sekaligus: boleh membatalkan catatan barang keluar
+ * yang salah tidak berarti boleh menghapus master barang. Admin memilikinya
+ * di mana saja karena perannya; selain itu server mengirim daftarnya.
+ * Penegakannya di includes/izin.php — ini hanya merapikan tampilan.
  */
-function bolehHapus(){
-  return sayaAdmin() && bolehTulis();
+function hapusSaya(){
+  const h = window.APP_USER && window.APP_USER.boleh_hapus;
+  return Array.isArray(h) ? h : [];
+}
+function bolehHapus(menu){
+  if(!bolehTulis()) return false;
+  if(sayaAdmin())   return true;
+  return !!menu && hapusSaya().indexOf(menu) !== -1;
 }
 
 /**
@@ -470,7 +480,10 @@ function bolehHapus(){
  * itu memang pekerjaannya.
  */
 function bolehUbahCatatan(){
-  return bolehHapus();
+  // Tetap admin saja. Menghapus baris yang salah meninggalkan jejak di log
+  // dan penggantinya dicatat baru; menimpa qty pada baris lama menggeser
+  // stok tanpa meninggalkan apa pun di daftar.
+  return sayaAdmin() && bolehTulis();
 }
 
 /**
@@ -481,8 +494,8 @@ function bolehUbahCatatan(){
  * kosong di setiap baris, seakan tombolnya gagal dimuat. Tabel barang masuk
  * dan keluar sudah memakai cara ini; master dan retur kini mengikut.
  */
-function adaKolomAksi(){
-  return bolehUbahCatatan() || bolehHapus();
+function adaKolomAksi(menu){
+  return bolehUbahCatatan() || bolehHapus(menu);
 }
 
 /** Menu yang boleh dilihat pengguna ini. */
@@ -968,8 +981,9 @@ function renderTransaksiTab(kind){
   if(!bisaTulis){
     html += '<div class="info-box">Akun ini hanya bisa melihat. Pencatatan dan '
       + 'penghapusan dimatikan.</div>';
-  } else if(!bolehHapus()){
-    html += '<div class="info-box">Menghapus catatan hanya bisa dilakukan admin, '
+  } else if(!bolehHapus(kind)){
+    html += '<div class="info-box">Menghapus catatan hanya bisa dilakukan akun yang '
+      + 'diberi hak hapus untuk menu ini, '
       + 'karena penghapusan ikut menggeser stok. Salah catat? Catat koreksinya, '
       + 'atau minta admin menghapusnya.</div>';
   }
@@ -1340,18 +1354,18 @@ async function renderTransaksiTable(kind){
     + (showPesanan ? '<td class="mono" style="font-size:11.5px; color:var(--slate)">'+esc(r.no_pesanan || "-")+'</td>' : '')
     + (showPesanan ? '<td style="font-size:11.5px">'+esc(r.packing_oleh || "-")+'</td>' : '')
     + '<td style="color:var(--slate); font-size:11.5px">'+esc(r.oleh || "-")+'</td>'
-    + (bolehHapus()
+    + (bolehHapus(kind)
         ? '<td class="num"><button class="icon-btn" onclick="deleteTransaksi(\''+kind+'\','+r.id+')" aria-label="Hapus">'+svgIcon("trash")+'</button></td>'
         : '')
     + '</tr>'
   ).join("");
 
   // +1 kolom SKU, +1 kolom Di-packing oleh (hanya barang keluar).
-  const kolomJml = (showPesanan ? 10 : 8) - (bolehHapus() ? 0 : 1);
+  const kolomJml = (showPesanan ? 10 : 8) - (bolehHapus(kind) ? 0 : 1);
   if(data.rows.length===0) body = '<tr class="empty-row"><td colspan="'+kolomJml+'">Belum ada catatan.</td></tr>';
 
   const headers = ["Tanggal","Barang","SKU","Barcode",jumlahLabel,"Keterangan"]
-    .concat(showPesanan?["No. Pesanan","Di-packing oleh"]:[]).concat(["Oleh"]).concat(bolehHapus()?[""]:[]);
+    .concat(showPesanan?["No. Pesanan","Di-packing oleh"]:[]).concat(["Oleh"]).concat(bolehHapus(kind)?[""]:[]);
 
   wadah.innerHTML = '<div class="table-card"><table style="min-width:' + (showPesanan ? 960 : 800) + 'px"><thead><tr>'
     + headers.map(h=>'<th>'+h+'</th>').join("")
@@ -2210,26 +2224,26 @@ async function refreshMasterTable(){
     + '<td>'+fmtNum(m.stok_awal)+'</td>'
     + '<td>'+fmtNum(m.stok_minimal)+'</td>'
     + '<td style="color:var(--slate)">'+esc(m.kategori||'-')+'</td>'
-    + (adaKolomAksi()
+    + (adaKolomAksi('master')
         ? '<td class="num" style="white-space:nowrap">'
           + (bolehUbahCatatan()
               ? '<button class="icon-btn" onclick="editMaster('+m.id+')" aria-label="Ubah">'+svgIcon("edit")+'</button>'
               : '')
-          + (bolehHapus()
+          + (bolehHapus('master')
               ? '<button class="icon-btn" onclick="deleteMaster('+m.id+')" aria-label="Hapus">'+svgIcon("trash")+'</button>'
               : '')
           + '</td>'
         : '')
     + '</tr>'
   ).join("");
-  if(data.rows.length===0) rows = '<tr class="empty-row"><td colspan="' + (adaKolomAksi()?7:6) + '">Tidak ada barang yang cocok.</td></tr>';
+  if(data.rows.length===0) rows = '<tr class="empty-row"><td colspan="' + (adaKolomAksi('master')?7:6) + '">Tidak ada barang yang cocok.</td></tr>';
 
   const unduhM = $("masterExport");
   if(unduhM) unduhM.href = "api/export/pdf.php?jenis=master&q=" + encodeURIComponent(masterFilters.q);
 
   wadah.innerHTML = '<div class="table-card"><table style="min-width:720px"><thead><tr>'
     + ["SKU","Barcode","Nama barang","Stok awal","Stok minimal","Kategori"]
-        .concat(adaKolomAksi()?[""]:[]).map(h=>'<th>'+h+'</th>').join("")
+        .concat(adaKolomAksi('master')?[""]:[]).map(h=>'<th>'+h+'</th>').join("")
     + '</tr></thead><tbody>'+rows+'</tbody></table>'
     + paginationBar(data.total, data.page, data.total_pages, "masterGoPage")
     + '</div>';
@@ -2710,7 +2724,7 @@ async function refreshPertukaran(){
     + '<td><span class="badge rendah">' + esc(labelAlasan[r.alasan] || r.alasan) + '</span></td>'
     + '<td class="mono" style="font-size:11px; color:var(--slateLo)">' + esc(r.no_pesanan || "-") + '</td>'
     + '<td style="font-size:11.5px; color:var(--slateLo)">' + esc(r.oleh || "-") + '</td>'
-    + (bolehHapus()
+    + (bolehHapus('pertukaran')
         ? '<td class="num" style="white-space:nowrap">'
           + '<button class="icon-btn bahaya" onclick="hapusPertukaran(' + r.id + ')"'
           + ' aria-label="Hapus catatan pertukaran">' + svgIcon("trash") + '</button></td>'
@@ -2719,7 +2733,7 @@ async function refreshPertukaran(){
   ).join("");
 
   if(!d.rows.length){
-    baris = '<tr class="empty-row"><td colspan="' + (bolehHapus() ? 9 : 8) + '">'
+    baris = '<tr class="empty-row"><td colspan="' + (bolehHapus('pertukaran') ? 9 : 8) + '">'
       + 'Belum ada pertukaran produk pada rentang ini.</td></tr>';
   }
 
@@ -2728,7 +2742,7 @@ async function refreshPertukaran(){
     + 'saat meninjau impor PDF, sehingga stok yang dipotong berpindah ke produk lain.</div>'
     + '<div class="table-card"><table style="min-width:940px"><thead><tr>'
     + ["Tanggal","Produk dari PDF","","Produk pengganti","Qty","Yang diubah","No. Pesanan","Oleh"]
-        .concat(bolehHapus()?[""]:[])
+        .concat(bolehHapus('pertukaran')?[""]:[])
         .map((h,i)=>'<th'+(i===4?' class="num"':'')+'>'+esc(h)+'</th>').join("")
     + '</tr></thead><tbody>' + baris + '</tbody></table>'
     + paginationBar(d.total, d.page, d.total_pages, "tukarGoPage")
@@ -3318,12 +3332,12 @@ async function refreshRetur(){
         + '</td>'
       + '<td style="font-size:11.5px; color:var(--slate)">' + esc(r.keterangan || "-") + '</td>'
       + '<td style="white-space:nowrap">' + selAccurate(r) + '</td>'
-      + (adaKolomAksi()
+      + (adaKolomAksi('retur')
           ? '<td class="num" style="white-space:nowrap">'
             + (bolehUbahCatatan()
                 ? '<button class="icon-btn" onclick="editRetur(' + r.id + ')" aria-label="Ubah retur">' + svgIcon("edit") + '</button>'
                 : '')
-            + (bolehHapus()
+            + (bolehHapus('retur')
                 ? '<button class="icon-btn bahaya" onclick="hapusRetur(' + r.id + ')" aria-label="Hapus retur">' + svgIcon("trash") + '</button>'
                 : '')
             + '</td>'
@@ -3332,7 +3346,7 @@ async function refreshRetur(){
   }).join("");
 
   if(!d.rows.length){
-    baris = '<tr class="empty-row"><td colspan="' + (adaKolomAksi()?9:8) + '">Belum ada retur pada penyaring ini.</td></tr>';
+    baris = '<tr class="empty-row"><td colspan="' + (adaKolomAksi('retur')?9:8) + '">Belum ada retur pada penyaring ini.</td></tr>';
   }
 
   returRows = d.rows;
@@ -3348,7 +3362,7 @@ async function refreshRetur(){
     + 'dan bisa punya keterangan sendiri-sendiri.</div>'
     + '<div class="table-card"><table style="min-width:980px"><thead><tr>'
     + ["Tanggal","No. pesanan","SKU","Nama produk","Qty","Keterangan retur","Ket.","Accurate"]
-        .concat(adaKolomAksi()?[""]:[])
+        .concat(adaKolomAksi('retur')?[""]:[])
         .map((h,i)=>'<th'+(i===4?' class="num"':'')+'>'+esc(h)+'</th>').join("")
     + '</tr></thead><tbody>' + baris + '</tbody></table>'
     + paginationBar(d.total, d.page, d.total_pages, "returGoPage")
@@ -3730,12 +3744,12 @@ async function refreshDeadstok(){
           : '<span class="badge ' + kelas + '">' + esc(dsStatusOpsi[r.status] || r.status) + '</span>')
         + jejak + '</td>'
       + '<td style="font-size:11.5px; color:var(--slate)">' + esc(r.keterangan || "-") + '</td>'
-      + (adaKolomAksi()
+      + (adaKolomAksi('deadstok')
           ? '<td class="num" style="white-space:nowrap">'
             + (bolehUbahCatatan()
                 ? '<button class="icon-btn" onclick="editDeadstok(' + r.id + ')" aria-label="Ubah catatan deadstok">' + svgIcon("edit") + '</button>'
                 : '')
-            + (bolehHapus()
+            + (bolehHapus('deadstok')
                 ? '<button class="icon-btn bahaya" onclick="hapusDeadstok(' + r.id + ')" aria-label="Hapus catatan deadstok">' + svgIcon("trash") + '</button>'
                 : '')
             + '</td>'
@@ -3743,7 +3757,7 @@ async function refreshDeadstok(){
       + '</tr>';
   }).join("");
 
-  const jmlKolom = adaKolomAksi() ? 10 : 9;
+  const jmlKolom = adaKolomAksi('deadstok') ? 10 : 9;
   if(!d.rows.length){
     baris = '<tr class="empty-row"><td colspan="' + jmlKolom + '">Belum ada barang deadstok pada penyaring ini.</td></tr>';
   }
@@ -3756,7 +3770,7 @@ async function refreshDeadstok(){
     + '"' + esc(KET_DEADSTOK_BUANG) + '".</div>'
     + '<div class="table-card"><table style="min-width:1060px"><thead><tr>'
     + ["Tanggal","SKU","Nama produk","Kategori","Qty","Stok","Siap jual","Keadaan","Ket."]
-        .concat(adaKolomAksi()?[""]:[])
+        .concat(adaKolomAksi('deadstok')?[""]:[])
         .map((h,i)=>'<th'+([4,5,6].indexOf(i)>=0?' class="num"':'')+'>'+esc(h)+'</th>').join("")
     + '</tr></thead><tbody>' + baris + '</tbody></table>'
     + paginationBar(d.total, d.page, d.total_pages, "dsGoPage")
@@ -4813,6 +4827,13 @@ function renderAktivitas(){
       + ' s/d <input type="date" id="lgSampai" onchange="onLogFilter()"></div>'
     + '<button type="button" class="btn ghost" onclick="resetLog()">' + svgIcon("x") + 'Reset</button>'
     + '<a class="btn ghost" id="lgUnduh" href="api/export/pdf.php?jenis=aktivitas">' + svgIcon("download") + 'Unduh PDF</a>'
+    /* Sapuan per rentang hanya muncul bila akunnya memang boleh. Rentangnya
+     * diambil dari kedua kotak tanggal di toolbar ini, jadi yang terhapus
+     * persis yang sedang terlihat. */
+    + (bolehHapus("aktivitas")
+        ? '<button type="button" class="btn ghost bahaya" onclick="hapusLogRentang()">'
+          + svgIcon("trash") + 'Hapus rentang tanggal</button>'
+        : '')
     + '</div>'
     + '<div class="stat-row" id="lgRingkas"></div>'
     + '<div id="lgGalat"></div>'
@@ -4937,6 +4958,8 @@ async function refreshLog(){
       Grafik.angkaNaik(n, Number(n.getAttribute("data-nilai"))));
   }
 
+  const bisaHapusLog = bolehHapus("aktivitas");
+
   let baris = d.rows.map(r => {
     const w = pecahWaktu(r.created_at);
     const nada = r.nada === "bahaya" ? " bahaya" : (r.nada === "aman" ? " aman" : "");
@@ -4948,24 +4971,111 @@ async function refreshLog(){
       + '<td><span class="badge netral">' + esc(r.modul) + '</span></td>'
       + '<td style="font-size:11.5px; color:var(--slateLo)">' + esc(r.oleh || r.username || "-") + '</td>'
       + '<td class="mono" style="font-size:11px; color:var(--slateLo)">' + esc(r.ip || "-") + '</td>'
+      + (bisaHapusLog
+          ? '<td class="num">'
+            + '<button class="icon-btn bahaya" onclick="hapusLogBaris(' + r.id + ')"'
+            + ' aria-label="Hapus baris aktivitas ini">' + svgIcon("trash") + '</button></td>'
+          : '')
       + '</tr>';
   }).join("");
 
   if(!d.rows.length){
-    baris = '<tr class="empty-row"><td colspan="5">'
+    baris = '<tr class="empty-row"><td colspan="' + (bisaHapusLog ? 6 : 5) + '">'
       + 'Belum ada aktivitas pada penyaring ini.</td></tr>';
   }
 
   wadah.innerHTML =
     '<div class="info-box">Setiap penyimpanan, perubahan, penghapusan, impor PDF, unduhan '
     + 'laporan, dan percobaan masuk tercatat di sini lengkap dengan jamnya. Catatan log '
-    + 'tidak bisa diubah atau dihapus dari aplikasi.</div>'
+    + 'tidak bisa diubah'
+    + (bisaHapusLog
+        ? '. Yang dihapus hanya disingkirkan dari daftar, datanya masih tersimpan dan '
+          + 'bisa dikembalikan lewat database bila ternyata keliru.'
+        : ' atau dihapus dari aplikasi.')
+    + '</div>'
     + '<div class="table-card"><table style="min-width:860px"><thead><tr>'
-    + ["Waktu","Aktivitas","Modul","Oleh","IP"]
+    + ["Waktu","Aktivitas","Modul","Oleh","IP"].concat(bisaHapusLog ? [""] : [])
         .map(h => '<th>' + esc(h) + '</th>').join("")
     + '</tr></thead><tbody>' + baris + '</tbody></table>'
     + paginationBar(d.total, d.page, d.total_pages, "logGoPage")
     + '</div>';
+}
+
+/**
+ * Hapus satu baris log.
+ *
+ * Soft delete di server: barisnya hilang dari daftar dan dari ekspor PDF,
+ * tapi masih ada di tabel. Kalimat konfirmasinya menyebut itu, supaya yang
+ * menekannya tidak mengira jejaknya musnah — dan juga tidak mengira stok
+ * ikut berubah, karena tidak ada perhitungan stok yang membaca tabel ini.
+ */
+async function hapusLogBaris(id){
+  const ok = await konfirmasi(
+    "Hapus baris aktivitas ini?",
+    "Barisnya hilang dari daftar dan dari unduhan PDF. Stok tidak berubah "
+      + "\u2014 log hanya catatan, bukan sumber angka stok.",
+    "Hapus"
+  );
+  if(!ok) return;
+
+  try{
+    setSaveStatus("saving");
+    await API.post("aktivitas/delete.php", { id: id });
+    setSaveStatus("ok");
+    toast("Baris aktivitas dihapus.");
+    refreshLog();
+  }catch(e){
+    setSaveStatus("err");
+    toast(e.message || "Gagal menghapus.", "err");
+  }
+}
+
+/**
+ * Hapus seluruh aktivitas pada rentang tanggal yang sedang dipilih.
+ *
+ * Dua langkah, dan langkah pertama dijalankan server: permintaan tanpa
+ * `konfirmasi` hanya MENGHITUNG dan mengembalikan jumlahnya. Angkanya
+ * dibacakan lebih dulu karena rentang yang keliru ketik bisa menyapu
+ * berbulan-bulan jejak sekaligus, dan layar tidak boleh menebak jumlahnya
+ * sendiri \u2014 yang berwenang menghitung adalah yang akan menghapus.
+ */
+async function hapusLogRentang(){
+  const dari   = $("lgDari")   ? $("lgDari").value   : "";
+  const sampai = $("lgSampai") ? $("lgSampai").value : "";
+  if(!dari || !sampai){
+    toast("Isi dulu rentang tanggal Dari dan s/d di atas.", "err");
+    return;
+  }
+
+  let pratinjau;
+  try{
+    pratinjau = await API.post("aktivitas/delete.php", { dari: dari, sampai: sampai });
+  }catch(e){
+    toast(e.message || "Gagal memeriksa rentang.", "err");
+    return;
+  }
+
+  const jml = Number(pratinjau.jumlah || 0);
+  const ok = await konfirmasi(
+    "Hapus " + fmtNum(jml) + " baris aktivitas?",
+    "Seluruh aktivitas " + fmtDate(dari) + " s/d " + fmtDate(sampai)
+      + " hilang dari daftar dan dari unduhan PDF. Stok tidak berubah. "
+      + "Datanya masih tersimpan dan bisa dikembalikan lewat database.",
+    "Hapus " + fmtNum(jml) + " baris"
+  );
+  if(!ok) return;
+
+  try{
+    setSaveStatus("saving");
+    const r = await API.post("aktivitas/delete.php",
+                             { dari: dari, sampai: sampai, konfirmasi: true });
+    setSaveStatus("ok");
+    toast(r.pesan || "Aktivitas dihapus.");
+    refreshLog();
+  }catch(e){
+    setSaveStatus("err");
+    toast(e.message || "Gagal menghapus.", "err");
+  }
 }
 
 /* ================================================================== */
@@ -5762,6 +5872,22 @@ function renderPengguna(){
       + '<div class="akses-daftar" id="pAksesDaftar"></div>'
       + '<div class="akses-kaki" id="pAksesKaki"></div>'
     + '</div>'
+    /* Kotak kedua, sengaja terpisah dari yang pertama: melihat dan menghapus
+     * adalah dua keputusan berbeda, dan sebagian besar akun yang boleh
+     * membuka sebuah menu tidak boleh menghapus isinya. Digabung jadi satu
+     * baris bercentang dua, keduanya mudah tercentang sekaligus tanpa
+     * disadari. */
+    + '<div id="pHapusKotak" class="akses-kotak">'
+      + '<div class="akses-kepala">'
+        + '<span class="field-label" style="margin:0">Boleh menghapus isinya</span>'
+        + '<span class="akses-aksi">'
+          + '<button type="button" class="btn ghost kecil" onclick="pilihSemuaHapus(true)">Pilih semua</button>'
+          + '<button type="button" class="btn ghost kecil" onclick="pilihSemuaHapus(false)">Kosongkan</button>'
+        + '</span>'
+      + '</div>'
+      + '<div class="akses-daftar" id="pHapusDaftar"></div>'
+      + '<div class="akses-kaki" id="pHapusKaki"></div>'
+    + '</div>'
     + '<div style="display:flex; gap:8px;">'
       + '<button type="submit" class="btn" id="pSubmit">' + svgIcon("plus") + 'Tambah akun</button>'
       + '<button type="button" class="btn ghost" id="pBatal" style="display:none" onclick="batalEditPengguna()">'
@@ -5867,6 +5993,20 @@ function isiPilihanPengguna(){
       + '</div></div>'
     ).join("");
   }
+
+  const daftarHapus = $("pHapusDaftar");
+  if(daftarHapus){
+    daftarHapus.innerHTML = grupAda.map(g =>
+      '<div class="akses-grup">'
+      + '<div class="akses-grup-judul">' + esc(g) + '</div>'
+      + '<div class="akses-grup-isi">'
+      + perGrup[g].map(id =>
+          '<label class="akses-item"><input type="checkbox" value="' + esc(id) + '"'
+          + ' onchange="onHapusBerubah()"> ' + esc(menuOptions[id]) + '</label>'
+        ).join("")
+      + '</div></div>'
+    ).join("");
+  }
   onPeranBerubah();
 }
 
@@ -5883,7 +6023,8 @@ function lencanaPeran(role){
 /** Ringkasan menu yang benar-benar terbuka untuk satu akun. */
 function ringkasAkses(u){
   if(u.role === "admin"){
-    return '<span style="font-size:11.5px; color:var(--slateLo)">Semua menu</span>';
+    return '<span style="font-size:11.5px; color:var(--slateLo)">Semua menu</span>'
+      + '<div class="item-sub" style="font-family:Inter">boleh hapus di mana pun</div>';
   }
   const efektif = u.akses_efektif || [];
   if(!efektif.length){
@@ -5892,10 +6033,20 @@ function ringkasAkses(u){
   const diatur = (u.akses || []).length > 0;
   const nama = efektif.map(id => menuOptions[id] || id);
   const tampil = nama.slice(0, 3).join(", ") + (nama.length > 3 ? " +" + (nama.length - 3) + " lagi" : "");
+  /* Hak hapus disebut terpisah dan selalu, termasuk ketika nihil: yang
+   * membaca tabel ini sedang memeriksa siapa bisa apa, dan "tidak ada" sama
+   * pentingnya dengan daftarnya. */
+  const bolehH = u.hapus_efektif || [];
+  const barisHapus = bolehH.length
+    ? '<div class="item-sub" style="font-family:Inter; color:var(--danger)">'
+        + 'boleh hapus: ' + esc(bolehH.map(id => menuOptions[id] || id).join(", ")) + '</div>'
+    : '';
+
   return '<div style="font-size:11.5px">' + esc(tampil) + '</div>'
     + '<div class="item-sub" style="font-family:Inter">'
       + (diatur ? fmtNum(efektif.length) + ' menu dipilih' : 'bawaan · ' + fmtNum(efektif.length) + ' menu')
-      + (u.boleh_tulis ? '' : ' · hanya baca') + '</div>';
+      + (u.boleh_tulis ? '' : ' · hanya baca') + '</div>'
+    + barisHapus;
 }
 
 /**
@@ -5912,7 +6063,86 @@ function onPeranBerubah(){
   kotak.classList.toggle("mati", adminPenuh);
   daftar.querySelectorAll("input").forEach(i => { i.disabled = adminPenuh; });
   kotak.querySelectorAll(".akses-aksi button").forEach(b => { b.disabled = adminPenuh; });
+
+  /* Hak hapus hanya bisa diatur untuk peran operator. Admin memilikinya di
+   * mana saja karena perannya, dan "hanya baca" tidak menghapus di mana pun
+   * — dua-duanya dimatikan supaya centangnya tidak terlihat seolah
+   * berpengaruh. */
+  const kotakH  = $("pHapusKotak");
+  const daftarH = $("pHapusDaftar");
+  if(kotakH && daftarH){
+    const terkunci = role !== "operator";
+    kotakH.classList.toggle("mati", terkunci);
+    daftarH.querySelectorAll("input").forEach(i => { i.disabled = terkunci; });
+    kotakH.querySelectorAll(".akses-aksi button").forEach(b => { b.disabled = terkunci; });
+  }
+
   onAksesBerubah();
+}
+
+/**
+ * Hak hapus hanya berarti pada menu yang bisa dibuka akun ini.
+ *
+ * Centang hapus pada menu yang tidak terbuka tidak melakukan apa pun —
+ * server memotongnya juga — jadi di sini centangnya dilepas dan dimatikan,
+ * supaya layar tidak menjanjikan sesuatu yang tidak terjadi.
+ */
+function onHapusBerubah(){
+  const kaki    = $("pHapusKaki");
+  const daftarH = $("pHapusDaftar");
+  if(!kaki || !daftarH) return;
+  const role = $("pRole") ? $("pRole").value : "operator";
+
+  if(role === "admin"){
+    kaki.textContent = "Admin selalu bisa menghapus di menu mana pun.";
+    return;
+  }
+  if(role === "viewer"){
+    kaki.textContent = "Akun \u0022hanya baca\u0022 tidak bisa menghapus apa pun.";
+    return;
+  }
+
+  const terbuka = aksesTerpilih();
+  const efektif = terbuka.length ? terbuka : menuBawaan;
+
+  daftarH.querySelectorAll("input").forEach(i => {
+    const bisa = efektif.indexOf(i.value) !== -1;
+    i.disabled = !bisa;
+    if(!bisa) i.checked = false;
+  });
+
+  const dipilih = hapusTerpilih();
+  kaki.textContent = dipilih.length
+    ? dipilih.length + " menu boleh dihapus isinya: "
+      + dipilih.map(id => menuOptions[id] || id).join(", ")
+      + ". Penghapusan di menu lain tetap ditolak server."
+    : "Tidak ada \u2014 akun ini tidak bisa menghapus apa pun, sama seperti sebelumnya.";
+}
+
+function hapusTerpilih(){
+  const daftarH = $("pHapusDaftar");
+  if(!daftarH) return [];
+  return Array.from(daftarH.querySelectorAll("input:checked")).map(i => i.value);
+}
+
+function pilihSemuaHapus(semua){
+  const daftarH = $("pHapusDaftar");
+  if(!daftarH) return;
+  // Yang dimatikan tidak ikut: menunya memang tidak terbuka untuk akun ini.
+  daftarH.querySelectorAll("input").forEach(i => {
+    if(!i.disabled) i.checked = !!semua;
+  });
+  onHapusBerubah();
+}
+
+function setHapusTerpilih(daftarId){
+  const daftarH = $("pHapusDaftar");
+  if(!daftarH) return;
+  const pilih = Array.isArray(daftarId) ? daftarId : [];
+  daftarH.querySelectorAll("input").forEach(i => {
+    i.checked = pilih.indexOf(i.value) !== -1;
+  });
+  onHapusBerubah();
 }
 
 function onAksesBerubah(){
@@ -5941,6 +6171,10 @@ function onAksesBerubah(){
     ? dipilih.length + " menu dipilih." + tentangMaster + catatan
     : "Tidak ada yang dicentang — akun ini mendapat menu bawaan ("
       + menuBawaan.length + " menu, tanpa Log aktivitas)." + catatan;
+
+  // Mencabut akses sebuah menu harus ikut mencabut hak hapusnya, tanpa admin
+  // perlu ingat membuka kotak kedua.
+  onHapusBerubah();
 }
 
 function aksesTerpilih(){
@@ -5972,6 +6206,7 @@ function editPengguna(id){
   $("pRole").value  = u.role;
   $("pAktif").value = String(u.aktif);
   setAksesTerpilih(u.akses || []);
+  setHapusTerpilih(u.hapus || []);
   onPeranBerubah();
   $("pSandi").value = "";
   $("pSandi").placeholder = "Biarkan kosong untuk mempertahankan password";
@@ -5989,6 +6224,7 @@ function resetFormPengguna(){
   if($("pRole"))  $("pRole").value = "operator";
   if($("pAktif")) $("pAktif").value = "1";
   setAksesTerpilih([]);
+  setHapusTerpilih([]);
   onPeranBerubah();
   if($("pSandi")) $("pSandi").placeholder = "Minimal 8 karakter";
   if($("pSandiCatatan")) $("pSandiCatatan").style.display = "none";
@@ -6005,7 +6241,8 @@ async function submitPengguna(e){
     role:         $("pRole").value,
     aktif:        $("pAktif").value === "1",
     password:     $("pSandi").value,
-    akses:        aksesTerpilih()
+    akses:        aksesTerpilih(),
+    hapus:        hapusTerpilih()
   };
   if(!body.username || !body.nama_lengkap){
     toast("Username dan nama lengkap wajib diisi.", "err"); return;

@@ -43,6 +43,113 @@ bukan dibiarkan diam-diam kembali ke "sejak awal".
 
 ---
 
+## 3 Desember 2026 — hak menghapus, per akun dan per menu
+
+Permintaannya: operator (Vinda) diberi hak menghapus aktivitas, dan aktivitas
+tanggal 26 November dihapus.
+
+### Lebih dulu: menghapus log TIDAK mengembalikan apa pun
+
+Pertanyaan yang diajukan bersamanya — "kalau aktivitas ini dihapus, hasilnya
+kembali ke penyesuaian sebelumnya?" — jawabannya **tidak**, dan itu perlu
+dibaca sebelum yang lain.
+
+Tabel `activity_log` hanya dibaca dua tempat: layar Log aktivitas dan ekspor
+PDF-nya. **Tidak ada satu pun perhitungan stok yang menyentuhnya.** Menghapus
+barisnya tidak menggeser stok sedikit pun; yang hilang hanya jejak siapa
+melakukan apa.
+
+Hal yang sama berlaku untuk sesi opname: `api/opname/delete.php` hanya
+soft-delete sesinya. Baris koreksi "Penyesuaian Opname" di Barang masuk/keluar
+tetap ada dan tetap menggeser stok.
+
+Yang benar-benar membalikkan penyesuaian massal **sudah ada dan tidak perlu
+kode baru**: tiap baris opname menyimpan `adj_jenis`/`adj_id`, tautan langsung
+ke baris transaksi yang ia buat. Menyetel penyesuaian sesi itu ke "Tidak
+disesuaikan" memanggil `sinkronPenyesuaianStok(..., false)` untuk tiap baris,
+yang membatalkan tautan itu satu per satu. Sesi yang sudah ditutup perlu
+dibuka kembali dulu — `api/opname/massal.php:66` menolaknya selama berstatus
+`selesai`.
+
+### Yang dibangun
+
+Sampai sekarang `bolehHapus()` terkunci pada peran admin, di seluruh menu
+sekaligus. Satu-satunya cara memberi seseorang hak menghapus adalah
+mengangkatnya jadi admin — yang sekalian memberinya menu Pengguna, dan dengan
+itu kemampuan mengangkat siapa pun jadi admin. Terlalu besar untuk kebutuhan
+sekecil "boleh membatalkan catatan yang salah".
+
+Kini haknya **per menu**, lewat kolom `users.hapus` (migrasi 026) yang
+bentuknya sama dengan `akses`. Sengaja dipisah dari `akses`, bukan ditandai di
+dalamnya: melihat dan menghapus adalah dua keputusan berbeda.
+
+Tiga aturan yang ditegakkan server, bukan layar:
+
+| Aturan | Alasannya |
+|---|---|
+| Kolom kosong = tidak boleh menghapus apa pun | Pembaruan tidak boleh mendadak memberi akun lama hak yang dulu tidak dimilikinya. Nol akun berubah perilakunya oleh migrasi ini. |
+| Dipotong ke menu yang bisa dibuka | Mencabut akses sebuah menu ikut mencabut hak hapusnya, tanpa admin perlu ingat mengubah dua kolom. |
+| Peran "hanya baca" tidak pernah menghapus | Menurunkan peran seseorang jadi viewer harus mencabutnya, berapa pun isi kolomnya. |
+
+Mengubah catatan lama (`bolehUbahCatatan`) **tidak** ikut, dan sekarang berdiri
+sendiri alih-alih menumpang `bolehHapus()`. Menghapus baris yang salah
+meninggalkan jejak di log dan penggantinya dicatat baru; menimpa qty pada baris
+lama menggeser stok tanpa meninggalkan apa pun di daftar.
+
+### Hapus log aktivitas
+
+Endpoint baru `api/aktivitas/delete.php`, dua bentuk: satu baris, atau seluruh
+rentang tanggal. Migrasi 027 menambah `activity_log.deleted_at` — **soft
+delete**, sama seperti tabel lain, dan alasannya lebih kuat di sini daripada di
+mana pun: yang dihapus adalah catatan siapa melakukan apa, jadi salah hapus
+tidak meninggalkan apa-apa untuk ditelusuri. Datanya masih di tabel dan bisa
+dikembalikan lewat SQL.
+
+Sapuan per rentang selalu **dua langkah**: permintaan tanpa `konfirmasi` hanya
+menghitung dan mengembalikan jumlahnya, tidak menghapus apa pun. Batas 2.000
+baris sekali jalan. Rentang yang keliru ketik harus berhenti dengan pesan,
+bukan dengan log yang sudah telanjur kosong.
+
+**Catatan penghapusan tidak bisa dihapus operator.** Penghapusan ini sendiri
+dicatat sebagai entitas `aktivitas`, dan baris berentitas itu hanya bisa
+dihapus admin — lewat id maupun lewat sapuan rentang, yang menyaringnya keluar
+alih-alih ikut menyapunya. Tanpa itu satu akun bisa menghapus jejak, lalu
+menghapus jejak penghapusannya, dan log berhenti berarti apa-apa.
+
+### Dua kekeliruan yang ketahuan dari ujinya
+
+**Penegasan yang hampa.** `new Date().toISOString()` memberi tanggal **UTC**;
+di pagi hari waktu Indonesia itu masih tanggal kemarin, jadi rentangnya tidak
+mengenai apa pun dan penegasannya berakhir `0 == 0` — lolos tanpa menguji
+apa pun. Diganti `php("echo date('Y-m-d')")`, yang ternyata **juga** UTC:
+`php -r` tanpa memuat bootstrap aplikasi tidak memakai `Asia/Jakarta`. Yang
+menulis `created_at` adalah database, jadi database yang ditanya: `CURDATE()`.
+
+**Harapan yang salah, penjaga yang benar.** Setelah diperbaiki, penegasannya
+gagal dengan `dapat 2, harap 1` — karena sapuan rentang itu sendiri mencatat
+jejak baru, jadi jumlahnya memang naik. Yang harus dibuktikan adalah baris
+jejak yang tadi tetap hidup, bukan jumlahnya tetap. Ditegaskan pada barisnya.
+
+### Memastikannya jalan
+
+`tools/http/uji_izin_hapus.cjs` — yang diuji bukan "tombolnya muncul" (layar
+hanya merapikan tampilan) tapi apa yang diterima dan ditolak server, karena
+permintaan bisa dikirim langsung ke endpointnya tanpa melewati layar:
+
+```
+1. migrasi tidak mengubah akun yang sudah ada
+2. hak satu menu tidak bocor ke menu lain   <- inti dari "per menu"
+3. mencabut akses menu ikut mencabut hak hapusnya
+4. peran "hanya baca" tetap tidak menghapus apa pun
+5. hapus log: dua langkah, soft delete, hilang juga dari PDF
+6. jejak penghapusan tidak bisa ikut dihapus operator
+7. admin tidak terpengaruh sama sekali
+```
+
+Lolos di collation bawaan maupun `utf8mb4_unicode_ci` (:8100).
+
+---
+
 ## 24 November 2026 (sore) — impor PDF ternyata tidak pernah mengisi pem-packing
 
 Kolom "Di-packing oleh" terpasang pagi tadi, tapi hanya separuh: server sudah

@@ -392,7 +392,8 @@ switch ($jenis) {
         $entitas = ambilStr($_GET, 'entitas', 50);
         $userId  = ambilInt($_GET, 'user', 0);
 
-        $where  = ['1=1'];
+        // Sama seperti di layarnya: yang sudah disingkirkan tidak ikut tercetak.
+        $where  = ['a.deleted_at IS NULL'];
         $params = [];
         if ($q !== '') {
             $where[] = '(a.detail LIKE ? OR u.nama_lengkap LIKE ? OR u.username LIKE ?

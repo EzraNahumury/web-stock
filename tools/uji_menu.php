@@ -154,7 +154,7 @@ echo 'Endpoint di api/ : ' . count($berkas) . "\n";
 echo 'Baris peta izin  : ' . count($peta) . "\n";
 echo 'Endpoint hapus   : ' . count(array_filter($peta, static function ($b) {
     return isset($b[2]) && $b[2];
-})) . " (hanya admin)\n";
+})) . " (hak per menu)\n";
 echo 'Menu bisa diberi : ' . count(menuIzin()) . ' (' . implode(', ', array_keys(menuIzin())) . ")\n";
 echo 'Menu bawaan      : ' . implode(', ', menuBawaan()) . "\n";
 
