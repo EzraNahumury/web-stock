@@ -59,6 +59,7 @@ UJI_BASE=http://127.0.0.1:8100 node tools/http/uji_tersusul.cjs
 | `uji_revisi_nov24.cjs` | Penyaring tanggal/status daftar opname, impor Accurate lewat kode barang + pembaca CSV, kolom Di-packing oleh |
 | `uji_opname_hidup.cjs` | Laporan opname hidup selama berjalan (barang masuk ikut ter-update) dan diam sesudah ditandai selesai |
 | `uji_cari_beku.cjs` | Cari barang masuk/keluar lewat nama & SKU katalog, PDF ikut pencarian, dan laporan opname yang ditutup angkanya beku |
+| `uji_izin_hapus.cjs` | Hak hapus per menu: tidak bocor antar menu, ikut tercabut bersama akses menunya, mati untuk peran "hanya baca", dan jejak penghapusan log yang tidak bisa dihapus operator |
 
 ## Aturan menulis suite di sini
 
@@ -73,6 +74,17 @@ UJI_BASE=http://127.0.0.1:8100 node tools/http/uji_tersusul.cjs
 3. **Beri penanda pada baris yang dibuat**, lalu saring dengan penanda itu.
    Angka ringkasan dihitung atas seluruh hasil penyaring; tanpa penanda ia ikut
    menghitung data nyata.
+4. **Tanggal hari ini ditanyakan ke database (`CURDATE()`), bukan dihitung di
+   Node atau PHP polos.** `new Date().toISOString()` memberi tanggal UTC, dan
+   `php -r` tanpa memuat bootstrap aplikasi juga tidak memakai `Asia/Jakarta`.
+   Di pagi hari waktu Indonesia keduanya masih menyebut tanggal kemarin,
+   sehingga penyaring rentang tidak mengenai apa pun dan penegasannya lolos
+   sebagai `0 == 0` — tanpa menguji apa pun. Yang menulis `created_at` adalah
+   database, jadi database yang ditanya.
+5. **Tegaskan pada barisnya, bukan pada jumlahnya**, bila tindakan yang diuji
+   ikut menulis baris baru ke tabel yang sama. Penghapusan log mencatat jejak
+   penghapusannya sendiri, jadi jumlahnya memang naik; yang harus dibuktikan
+   adalah baris tertentu tetap hidup.
 4. **Periksa basis datanya, bukan hanya jawaban HTTP-nya.** Seluruh bug stok
    yang pernah lolos di proyek ini lolos karena jawabannya 200 dan terlihat
    benar.
