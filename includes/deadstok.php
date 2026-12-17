@@ -74,10 +74,13 @@ function deadstokMenahan(string $status): bool
  */
 function sqlDeadstokTertahan(string $kolomId = 'm.id'): string
 {
+    require_once __DIR__ . '/gudang.php';
+    // Deadstok gudang lain tidak menahan stok di gudang ini.
     return "COALESCE((SELECT SUM(d.jumlah) FROM deadstok d
                        WHERE d.master_id = $kolomId
                          AND d.status = 'tertahan'
-                         AND d.deleted_at IS NULL), 0)";
+                         AND d.deleted_at IS NULL
+                         AND " . sqlGudang('d') . "), 0)";
 }
 
 /**
@@ -130,11 +133,11 @@ function sinkronKeluarDeadstok(PDO $pdo, array $d, ?int $keluarId): ?int
     }
 
     $st = $pdo->prepare(
-        'INSERT INTO barang_keluar (tanggal, master_id, barcode, nama, jumlah, keterangan, user_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?)'
+        'INSERT INTO barang_keluar (gudang_id, tanggal, master_id, barcode, nama, jumlah, keterangan, user_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
     );
     $st->execute([
-        $d['tanggal'], $d['master_id'], $d['barcode'], $d['nama'],
+        gudangBaris($d), $d['tanggal'], $d['master_id'], $d['barcode'], $d['nama'],
         $d['jumlah'], KET_DEADSTOK_BUANG, userId(),
     ]);
     return (int)$pdo->lastInsertId();

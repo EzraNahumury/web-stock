@@ -7,6 +7,10 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../config/config.php';
 require_once __DIR__ . '/db.php';
+// Dimuat di sini, bukan di tiap endpoint: hampir setiap query di aplikasi
+// ini perlu disaring per gudang, dan penyaring yang harus diingat untuk
+// di-require lebih dulu adalah penyaring yang suatu saat lupa dipakai.
+require_once __DIR__ . '/gudang.php';
 
 /**
  * URL aset dengan penangkal cache dari waktu ubah berkasnya.
@@ -93,7 +97,7 @@ function ambilHalaman(): int
  * BELUM DIATUR, bukan kritis. Tanpa ini seluruh 1.404 item seed berstatus
  * kritis sejak aplikasi dibuka, dan peringatannya jadi tidak berarti.
  */
-function sqlStatusStok(string $ekspresiAkhir = 'stok_akhir', string $kolomMin = 'm.stok_minimal'): string
+function sqlStatusStok(string $ekspresiAkhir = 'stok_akhir', string $kolomMin = 'COALESCE(g.stok_minimal, 0)'): string
 {
     return "CASE
         WHEN $kolomMin = 0 THEN 'belum_diatur'
@@ -129,7 +133,7 @@ function sqlStatusStok(string $ekspresiAkhir = 'stok_akhir', string $kolomMin = 
  * @param  string $status  salah satu dari daftar statusStokSah()
  * @return string ekspresi boolean SQL, atau '' bila statusnya tidak dikenal
  */
-function sqlKondisiStatus(string $status, string $ekspresiAkhir, string $kolomMin = 'm.stok_minimal'): string
+function sqlKondisiStatus(string $status, string $ekspresiAkhir, string $kolomMin = 'COALESCE(g.stok_minimal, 0)'): string
 {
     $ambang = AMBANG_RENDAH;
 
@@ -154,24 +158,112 @@ function statusStokSah(): array
     return ['kritis', 'rendah', 'aman', 'belum_diatur'];
 }
 
-/** Ekspresi SQL stok akhir = stok awal + masuk - keluar. */
+/**
+ * Ekspresi SQL stok akhir = stok awal + masuk - keluar.
+ *
+ * Ketiga sukunya milik SATU gudang. Stok awal tidak lagi diambil dari
+ * master_barang: katalog dipakai bersama dua gudang, sedangkan isi raknya
+ * tidak. Angkanya ada di gudang_barang, yang di-LEFT JOIN oleh
+ * sqlJoinAgregat() sebagai alias `g`.
+ *
+ * COALESCE pada stok awal bukan basa-basi: gudang baru sengaja lahir tanpa
+ * satu baris pun di gudang_barang, dan "belum pernah diisi" memang berarti
+ * nol. Tanpa COALESCE seluruh stoknya menjadi NULL, bukan nol, dan setiap
+ * perbandingan terhadapnya diam-diam menjadi tidak-benar.
+ *
+ * WAJIB dipakai bersama sqlJoinAgregat() — alias g, i, dan o berasal dari
+ * sana.
+ */
 function sqlStokAkhir(): string
 {
-    return 'm.stok_awal + COALESCE(i.total, 0) - COALESCE(o.total, 0)';
+    return 'COALESCE(g.stok_awal, 0) + COALESCE(i.total, 0) - COALESCE(o.total, 0)';
 }
 
-/** JOIN agregat masuk & keluar, dipakai bersama beberapa endpoint. */
+/** Ekspresi SQL ambang minimal gudang yang sedang dibuka. */
+function sqlStokMinimal(): string
+{
+    return 'COALESCE(g.stok_minimal, 0)';
+}
+
+/** Ekspresi SQL stok awal gudang yang sedang dibuka. */
+function sqlStokAwal(): string
+{
+    return 'COALESCE(g.stok_awal, 0)';
+}
+
+/**
+ * Stok akhir sebagai subquery berkorelasi, untuk query yang tidak bisa
+ * memakai JOIN agregat.
+ *
+ * Beberapa query menyusun WHERE-nya sendiri atau sudah mengandung JOIN lain
+ * yang akan menggandakan baris bila ditambah join agregat. Sebelumnya tiap
+ * query seperti itu menyalin sendiri rumus "stok awal + masuk - keluar" —
+ * lima salinan, dan salinan kelima adalah tempat penyaring gudang akan
+ * terlewat tanpa ada yang tahu. Sekarang rumusnya satu.
+ *
+ * @param string $kolomMaster ekspresi SQL yang menunjuk id master barang
+ */
+function sqlStokAkhirKorelasi(string $kolomMaster = 'm.id'): string
+{
+    require_once __DIR__ . '/gudang.php';
+    $gd = (int)gudangAktif();
+
+    return '(COALESCE((SELECT gb.stok_awal FROM gudang_barang gb
+                        WHERE gb.master_id = ' . $kolomMaster . '
+                          AND gb.gudang_id = ' . $gd . '), 0)
+           + COALESCE((SELECT SUM(bm.jumlah) FROM barang_masuk bm
+                        WHERE bm.master_id = ' . $kolomMaster . '
+                          AND bm.deleted_at IS NULL
+                          AND bm.gudang_id = ' . $gd . '), 0)
+           - COALESCE((SELECT SUM(bk.jumlah) FROM barang_keluar bk
+                        WHERE bk.master_id = ' . $kolomMaster . '
+                          AND bk.deleted_at IS NULL
+                          AND bk.gudang_id = ' . $gd . '), 0))';
+}
+
+/**
+ * JOIN stok awal + ambang minimal gudang aktif. Alias `g`.
+ *
+ * Dipisah dari sqlJoinAgregat() karena ada query yang butuh ambangnya saja
+ * tanpa butuh stok akhir — menyaring "barang yang ambangnya belum diatur",
+ * misalnya. Memaksa query itu memakai sqlJoinAgregat() berarti menjalankan
+ * dua GROUP BY atas seluruh tabel transaksi hanya untuk membaca satu kolom.
+ */
+function sqlJoinStokGudang(): string
+{
+    require_once __DIR__ . '/gudang.php';
+    return '
+        LEFT JOIN gudang_barang g
+               ON g.master_id = m.id AND g.gudang_id = ' . (int)gudangAktif() . ' ';
+}
+
+/**
+ * JOIN stok awal + agregat masuk & keluar, seluruhnya untuk gudang aktif.
+ *
+ * Nomor gudang ditanam langsung ke dalam SQL, bukan lewat parameter. Itu
+ * disengaja: fungsi ini mengembalikan potongan SQL yang disisipkan ke
+ * belasan query dengan daftar parameter masing-masing, dan menyelipkan satu
+ * parameter baru ke tengah daftar yang sudah ada adalah cara paling mudah
+ * menggeser urutan parameter tanpa ada yang menyadarinya. Nilainya aman
+ * ditanam: gudangAktif() mengembalikan int yang sudah dicocokkan dengan
+ * daftar gudang di database, bukan teks dari permintaan.
+ */
 function sqlJoinAgregat(): string
 {
-    return '
+    require_once __DIR__ . '/gudang.php';
+    $gd = (int)gudangAktif();
+
+    return sqlJoinStokGudang() . '
         LEFT JOIN (
             SELECT master_id, SUM(jumlah) AS total
             FROM barang_masuk WHERE deleted_at IS NULL AND master_id IS NOT NULL
+              AND gudang_id = ' . $gd . '
             GROUP BY master_id
         ) i ON i.master_id = m.id
         LEFT JOIN (
             SELECT master_id, SUM(jumlah) AS total
             FROM barang_keluar WHERE deleted_at IS NULL AND master_id IS NOT NULL
+              AND gudang_id = ' . $gd . '
             GROUP BY master_id
         ) o ON o.master_id = m.id';
 }
@@ -179,15 +271,21 @@ function sqlJoinAgregat(): string
 /**
  * Stok akhir satu item berdasarkan master_id.
  */
-function stokAkhirItem(int $masterId): int
+function stokAkhirItem(int $masterId, ?int $gudangId = null): int
 {
+    require_once __DIR__ . '/gudang.php';
+    $gd = $gudangId === null ? gudangAktif() : $gudangId;
+
     $row = dbOne(
-        'SELECT m.stok_awal
-              + COALESCE((SELECT SUM(jumlah) FROM barang_masuk  WHERE master_id = m.id AND deleted_at IS NULL), 0)
-              - COALESCE((SELECT SUM(jumlah) FROM barang_keluar WHERE master_id = m.id AND deleted_at IS NULL), 0)
+        'SELECT COALESCE((SELECT stok_awal FROM gudang_barang
+                           WHERE master_id = m.id AND gudang_id = ?), 0)
+              + COALESCE((SELECT SUM(jumlah) FROM barang_masuk
+                           WHERE master_id = m.id AND deleted_at IS NULL AND gudang_id = ?), 0)
+              - COALESCE((SELECT SUM(jumlah) FROM barang_keluar
+                           WHERE master_id = m.id AND deleted_at IS NULL AND gudang_id = ?), 0)
               AS akhir
          FROM master_barang m WHERE m.id = ?',
-        [$masterId]
+        [$gd, $gd, $gd, $masterId]
     );
     return $row ? (int)$row['akhir'] : 0;
 }
@@ -333,7 +431,7 @@ function cariMasterByBarcode(string $barcode): ?array
         return null;
     }
     return dbOne(
-        'SELECT id, sku, barcode, nama, stok_awal, stok_minimal, kategori
+        'SELECT id, sku, barcode, nama, kategori
            FROM master_barang WHERE barcode = ? AND deleted_at IS NULL LIMIT 1',
         [$barcode]
     );
@@ -360,7 +458,7 @@ function cariMasterBySku(string $sku, int $batas = 2): array
         return [];
     }
     return dbAll(
-        "SELECT id, sku, barcode, nama, stok_awal, stok_minimal, kategori
+        "SELECT id, sku, barcode, nama, kategori
            FROM master_barang
           WHERE sku = ? AND barcode <> '' AND deleted_at IS NULL
           ORDER BY id LIMIT " . max(1, $batas),

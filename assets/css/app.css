@@ -79,6 +79,38 @@ h1,h2,h3{ font-family:'Barlow Condensed',sans-serif; margin:0; }
 }
 .sisi-tutup{ display:none; margin-left:auto; background:none; border:none; color:#8FA3AB; cursor:pointer; padding:6px; }
 
+/* Pemilih gudang.
+ *
+ * Ditaruh di atas menu, bukan di bilah atas atau di kaki: seluruh isi layar
+ * di bawahnya adalah isi gudang yang terpilih di sini, jadi urutan
+ * membacanya harus "gudang ini, lalu menu-menunya". Diberi garis bawah
+ * supaya terbaca sebagai konteks untuk yang di bawahnya, bukan sebagai
+ * menu pertama.
+ */
+.sisi-gudang{
+  padding:10px 12px 12px;
+  border-bottom:1px solid rgba(255,255,255,.07);
+}
+.sisi-gudang-label{
+  display:block;
+  font-family:'IBM Plex Mono',monospace; font-size:9px; letter-spacing:.15em;
+  text-transform:uppercase; color:#6B818A; margin-bottom:6px;
+}
+.sisi-gudang-pilih{
+  width:100%; padding:7px 9px;
+  background:rgba(255,255,255,.06);
+  border:1px solid rgba(255,255,255,.12); border-radius:7px;
+  color:#E6EEF1; font-size:13px; font-weight:600; cursor:pointer;
+  appearance:none;
+  background-image:url("data:image/svg+xml;charset=utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238FA3AB' stroke-width='3'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat:no-repeat; background-position:right 9px center;
+  padding-right:26px;
+}
+.sisi-gudang-pilih:hover{ background-color:rgba(255,255,255,.10); }
+.sisi-gudang-pilih:focus{ outline:2px solid rgba(255,255,255,.25); outline-offset:1px; }
+.sisi-gudang-pilih option{ color:#13262D; background:#fff; }
+.sisi-gudang-pilih:disabled{ opacity:.55; cursor:progress; }
+
 .sisi-nav{ padding:12px 10px; flex:1; overflow-y:auto; }
 .nav-judul{
   font-family:'IBM Plex Mono',monospace; font-size:9px; letter-spacing:.15em;

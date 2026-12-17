@@ -35,11 +35,16 @@ if ($id <= 0) {
     jsonError('ID baris tidak valid.');
 }
 
+/* Sesinya harus milik gudang yang sedang dibuka. Tanpa syarat ini, sebuah
+ * akun bisa mengubah hitungan fisik — dan lewat "Stok Disesuaikan", MENGGESER
+ * STOK — pada sesi gudang yang tidak boleh dibukanya, hanya dengan menebak
+ * nomor barisnya. opname_item tidak punya kolom gudang sendiri; tuannya
+ * adalah sesinya. */
 $item = dbOne(
     'SELECT i.*, s.status AS sesi_status
        FROM opname_item i
        JOIN opname_sesi s ON s.id = i.sesi_id
-      WHERE i.id = ? AND s.deleted_at IS NULL',
+      WHERE i.id = ? AND s.deleted_at IS NULL AND ' . sqlGudang('s'),
     [$id]
 );
 if ($item === null) {

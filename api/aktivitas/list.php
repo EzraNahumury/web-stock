@@ -37,7 +37,7 @@ $page    = ambilHalaman();
 
 /* Baris yang sudah disingkirkan tidak muncul di mana pun. Soft delete, jadi
  * datanya masih ada di tabel dan bisa dikembalikan lewat SQL bila keliru. */
-$where  = ['a.deleted_at IS NULL'];
+$where  = ['a.deleted_at IS NULL', sqlGudang('a')];
 $params = [];
 
 if ($q !== '') {
@@ -123,7 +123,9 @@ foreach (dbAll('SELECT DISTINCT entitas FROM activity_log
 $opsiUser = dbAll(
     'SELECT u.id, u.nama_lengkap, u.username
        FROM users u
-      WHERE EXISTS (SELECT 1 FROM activity_log a WHERE a.user_id = u.id)
+      WHERE EXISTS (SELECT 1 FROM activity_log a
+                     WHERE a.user_id = u.id AND a.deleted_at IS NULL
+                       AND ' . sqlGudang('a') . ')
       ORDER BY u.nama_lengkap'
 );
 foreach ($opsiUser as &$o) {
@@ -133,9 +135,15 @@ unset($o);
 
 /* --- Ringkasan kecil: selalu hari ini, tidak ikut penyaring ------------ */
 $awalHari  = date('Y-m-d') . ' 00:00:00';
-$hariIni   = (int)dbValue('SELECT COUNT(*) FROM activity_log WHERE created_at >= ?', [$awalHari]);
+$hariIni   = (int)dbValue(
+    'SELECT COUNT(*) FROM activity_log
+      WHERE created_at >= ? AND deleted_at IS NULL AND ' . sqlGudang(),
+    [$awalHari]
+);
 $orangHari = (int)dbValue(
-    'SELECT COUNT(DISTINCT user_id) FROM activity_log WHERE created_at >= ? AND user_id IS NOT NULL',
+    'SELECT COUNT(DISTINCT user_id) FROM activity_log
+      WHERE created_at >= ? AND user_id IS NOT NULL AND deleted_at IS NULL
+        AND ' . sqlGudang(),
     [$awalHari]
 );
 

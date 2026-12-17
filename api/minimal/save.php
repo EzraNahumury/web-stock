@@ -78,9 +78,9 @@ if (isset($in['ids']) && is_array($in['ids'])) {
     }
     $hanya = pilihanValid(ambilStr($f, 'hanya', 10), ['semua', 'belum', 'sudah']);
     if ($hanya === 'belum') {
-        $where[] = 'm.stok_minimal = 0';
+        $where[] = 'COALESCE(g.stok_minimal, 0) = 0';
     } elseif ($hanya === 'sudah') {
-        $where[] = 'm.stok_minimal > 0';
+        $where[] = 'COALESCE(g.stok_minimal, 0) > 0';
     }
 
     // Penyaring status butuh stok akhir, jadi JOIN agregatnya hanya dipasang
@@ -91,8 +91,12 @@ if (isset($in['ids']) && is_array($in['ids'])) {
         $where[] = '(' . sqlKondisiStatus($status, sqlStokAkhir()) . ')';
     }
 
+    /* Ambang minimal kini milik gudang, bukan katalog, jadi JOIN ke
+     * gudang_barang selalu diperlukan — bahkan saat statusnya tidak
+     * disaring, karena "belum"/"sudah diatur" pun membaca kolom itu.
+     * Yang tetap bersyarat hanyalah agregat masuk/keluar, yang mahal. */
     $sql = 'SELECT m.id FROM master_barang m '
-         . ($pakaiStatus ? sqlJoinAgregat() : '')
+         . ($pakaiStatus ? sqlJoinAgregat() : sqlJoinStokGudang())
          . ' WHERE ' . implode(' AND ', $where);
 
     $ids = array_map('intval', array_column(dbAll($sql, $params), 'id'));
@@ -113,26 +117,42 @@ if (count($ids) > 5000) {
 /* --- Setel --------------------------------------------------------------- */
 $tanda = implode(',', array_fill(0, count($ids), '?'));
 
+$gudangId = gudangAktif();
+
 $sebelum = dbAll(
-    "SELECT id, nama, stok_minimal FROM master_barang
-      WHERE deleted_at IS NULL AND id IN ($tanda)",
-    $ids
+    "SELECT m.id, m.nama, COALESCE(g.stok_minimal, 0) AS stok_minimal
+       FROM master_barang m
+       LEFT JOIN gudang_barang g
+              ON g.master_id = m.id AND g.gudang_id = ?
+      WHERE m.deleted_at IS NULL AND m.id IN ($tanda)",
+    array_merge([$gudangId], $ids)
 );
 if (!$sebelum) {
     jsonError('Barang tidak ditemukan.', 404);
 }
 
+/* Yang nilainya memang sudah sama tidak disentuh, supaya angka yang
+ * dilaporkan adalah perubahan nyata.
+ *
+ * Selisihnya dihitung di sini, bukan diambil dari rowCount(). Penyimpanannya
+ * UPSERT — baris gudang bisa jadi belum ada sama sekali — dan rowCount()
+ * pada INSERT .. ON DUPLICATE KEY UPDATE menghitung 1 untuk baris baru, 2
+ * untuk baris yang berubah, dan 0 untuk yang tidak berubah. Angka itu tidak
+ * pernah sama dengan "berapa barang yang ambangnya berubah". */
+$perlu = [];
+foreach ($sebelum as $b) {
+    if ((int)$b['stok_minimal'] !== $nilai) {
+        $perlu[] = (int)$b['id'];
+    }
+}
+
 $diubah = 0;
-dbTransaksi(static function (PDO $pdo) use ($ids, $nilai, $tanda, &$diubah) {
-    // Yang nilainya memang sudah sama tidak disentuh, supaya angka yang
-    // dilaporkan adalah perubahan nyata.
-    $st = $pdo->prepare(
-        "UPDATE master_barang SET stok_minimal = ?
-          WHERE deleted_at IS NULL AND stok_minimal <> ? AND id IN ($tanda)"
-    );
-    $st->execute(array_merge([$nilai, $nilai], $ids));
-    $diubah = $st->rowCount();
-});
+if ($perlu) {
+    dbTransaksi(static function (PDO $pdo) use ($gudangId, $perlu, $nilai, &$diubah) {
+        simpanAmbangGudang($gudangId, $perlu, $nilai);
+        $diubah = count($perlu);
+    });
+}
 
 if ($diubah > 0) {
     // Satu baris: sebutkan barangnya dan nilai lamanya, supaya bisa

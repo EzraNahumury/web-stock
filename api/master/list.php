@@ -40,26 +40,30 @@ if (!empty($_GET['picker'])) {
 }
 
 $page   = ambilHalaman();
-$where  = ['deleted_at IS NULL'];
+$where  = ['m.deleted_at IS NULL'];
 $params = [];
 
 if ($q !== '') {
-    $where[] = '(nama LIKE ? OR sku LIKE ? OR barcode LIKE ?)';
+    $where[] = '(m.nama LIKE ? OR m.sku LIKE ? OR m.barcode LIKE ?)';
     $pola = polaLike($q);
     array_push($params, $pola, $pola, $pola);
 }
 
 $sqlWhere = 'WHERE ' . implode(' AND ', $where);
 
-$total  = (int)dbValue("SELECT COUNT(*) FROM master_barang $sqlWhere", $params);
+$total  = (int)dbValue("SELECT COUNT(*) FROM master_barang m $sqlWhere", $params);
 $meta   = metaPaginasi($total, $page);
 $offset = ($meta['page'] - 1) * PAGE_SIZE;
 
 $rows = dbAll(
-    "SELECT id, sku, barcode, nama, stok_awal, stok_minimal, kategori, barcode_asli, aktif
-       FROM master_barang
+    "SELECT m.id, m.sku, m.barcode, m.nama, m.kategori, m.barcode_asli, m.aktif,
+            COALESCE(g.stok_awal, 0)    AS stok_awal,
+            COALESCE(g.stok_minimal, 0) AS stok_minimal
+       FROM master_barang m
+       LEFT JOIN gudang_barang g
+              ON g.master_id = m.id AND " . sqlGudang('g') . "
      $sqlWhere
-     ORDER BY nama
+     ORDER BY m.nama
      LIMIT " . PAGE_SIZE . " OFFSET $offset",
     $params
 );

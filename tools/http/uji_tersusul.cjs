@@ -63,9 +63,9 @@ const A = { sku: 'AO-0001', id: 2 };
 const P1 = 'UJITSL-A';   // dicatat saat keterangannya belum menambah stok
 const P2 = 'UJITSL-B';   // dicatat saat keterangannya sudah menambah stok
 const stok = (id) =>
-  "SELECT m.stok_awal"
-  + " + COALESCE((SELECT SUM(jumlah) FROM barang_masuk WHERE master_id = m.id AND deleted_at IS NULL),0)"
-  + " - COALESCE((SELECT SUM(jumlah) FROM barang_keluar WHERE master_id = m.id AND deleted_at IS NULL),0)"
+  "SELECT COALESCE((SELECT gb.stok_awal FROM gudang_barang gb WHERE gb.master_id = m.id AND gb.gudang_id = 1), 0)"
+  + " + COALESCE((SELECT SUM(jumlah) FROM barang_masuk WHERE master_id = m.id AND deleted_at IS NULL AND gudang_id = 1),0)"
+  + " - COALESCE((SELECT SUM(jumlah) FROM barang_keluar WHERE master_id = m.id AND deleted_at IS NULL AND gudang_id = 1),0)"
   + " FROM master_barang m WHERE m.id = " + id;
 const setKet = (nama, v) => php("require 'includes/db.php'; db()->exec(\"UPDATE keterangan SET tambah_stok="
   + v + " WHERE jenis='retur' AND nama='" + nama + "'\"); echo 'ok';");

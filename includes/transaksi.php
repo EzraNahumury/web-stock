@@ -45,7 +45,10 @@ function filterTransaksi(array $src, bool $keluar): array
     $sampai     = trim((string)($src['sampai'] ?? ''));
     $keterangan = ambilStr($src, 'keterangan', 50);
 
-    $where  = ['t.deleted_at IS NULL'];
+    /* Penyaring gudang di dasar daftar ini. Satu tempat, dan daftar,
+     * penghitung total, serta penjumlah unit memakai $where yang sama —
+     * jadi ketiganya tidak mungkin bercerita tentang gudang yang berbeda. */
+    $where  = ['t.deleted_at IS NULL', sqlGudang('t')];
     $params = [];
 
     if ($q !== '') {
@@ -178,6 +181,7 @@ function daftarTransaksi(string $jenis): void
     $terpakai = array_column(
         dbAll("SELECT DISTINCT keterangan FROM $tabel
                 WHERE deleted_at IS NULL AND keterangan <> ''
+                  AND " . sqlGudang() . "
                 ORDER BY keterangan"),
         'keterangan'
     );
@@ -192,6 +196,7 @@ function daftarTransaksi(string $jenis): void
         $pilihanPacking = array_column(
             dbAll("SELECT DISTINCT packing_oleh FROM $tabel
                     WHERE deleted_at IS NULL AND packing_oleh <> ''
+                      AND " . sqlGudang() . "
                     ORDER BY packing_oleh"),
             'packing_oleh'
         );
@@ -298,23 +303,25 @@ function buatTransaksi(string $jenis): void
     // yang lain menyesatkan — stok berkurang tanpa keterangan penggantinya,
     // atau sebaliknya.
     $skuBaru = (string)($master['sku'] ?? '');
+    $gudangId = gudangAktif();
     $id = dbTransaksi(static function (PDO $pdo) use (
         $cfg, $tabel, $tanggal, $masterId, $barcode, $nama, $jumlah, $ket,
-        $noPesanan, $packing, $adaTukar, $tukarBarcode, $tukarNama, $tukarSku, $skuBaru
+        $noPesanan, $packing, $adaTukar, $tukarBarcode, $tukarNama, $tukarSku,
+        $skuBaru, $gudangId
     ) {
         if ($cfg['keluar']) {
             $st = $pdo->prepare(
-                "INSERT INTO $tabel (tanggal, master_id, barcode, nama, jumlah, keterangan,
+                "INSERT INTO $tabel (gudang_id, tanggal, master_id, barcode, nama, jumlah, keterangan,
                                      no_pesanan, packing_oleh, user_id)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
             );
-            $st->execute([$tanggal, $masterId, $barcode, $nama, $jumlah, $ket, $noPesanan, $packing, userId()]);
+            $st->execute([$gudangId, $tanggal, $masterId, $barcode, $nama, $jumlah, $ket, $noPesanan, $packing, userId()]);
         } else {
             $st = $pdo->prepare(
-                "INSERT INTO $tabel (tanggal, master_id, barcode, nama, jumlah, keterangan, user_id)
-                 VALUES (?, ?, ?, ?, ?, ?, ?)"
+                "INSERT INTO $tabel (gudang_id, tanggal, master_id, barcode, nama, jumlah, keterangan, user_id)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
             );
-            $st->execute([$tanggal, $masterId, $barcode, $nama, $jumlah, $ket, userId()]);
+            $st->execute([$gudangId, $tanggal, $masterId, $barcode, $nama, $jumlah, $ket, userId()]);
         }
         $idBaru = (int)$pdo->lastInsertId();
 
@@ -324,11 +331,12 @@ function buatTransaksi(string $jenis): void
             $lama = cariMasterByBarcode($tukarBarcode);
             $pdo->prepare(
                 'INSERT INTO pertukaran_barang
-                    (tanggal, barcode_lama, nama_lama, sku_lama,
+                    (gudang_id, tanggal, barcode_lama, nama_lama, sku_lama,
                      master_id_baru, barcode_baru, nama_baru, sku_baru,
                      jumlah, no_pesanan, alasan, keluar_id, user_id)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
             )->execute([
+                $gudangId,
                 $tanggal,
                 $tukarBarcode,
                 $tukarNama !== '' ? $tukarNama : ($lama['nama'] ?? ''),
@@ -383,7 +391,15 @@ function hapusTransaksi(string $jenis): void
         jsonError('ID transaksi tidak valid.');
     }
 
-    $t = dbOne("SELECT * FROM $tabel WHERE id = ? AND deleted_at IS NULL", [$id]);
+    /* Penyaring gudang di sini bukan kenyamanan, melainkan penjagaan: id
+     * dikirim dari permintaan, dan tanpa syarat ini sebuah akun bisa
+     * menghapus baris gudang yang tidak boleh dibukanya hanya dengan menebak
+     * nomornya. Dijawab "tidak ditemukan", bukan "tidak boleh", supaya tidak
+     * sekalian memberi tahu bahwa nomor itu ada di gudang sebelah. */
+    $t = dbOne(
+        "SELECT * FROM $tabel WHERE id = ? AND deleted_at IS NULL AND " . sqlGudang(),
+        [$id]
+    );
     if ($t === null) {
         jsonError('Transaksi tidak ditemukan.', 404);
     }

@@ -31,6 +31,9 @@ $hanya    = pilihanValid(ambilStr($_GET, 'hanya', 10), ['semua', 'belum', 'sudah
 $page     = ambilHalaman();
 
 $akhir      = sqlStokAkhir();
+// Stok awal dan ambang milik gudang yang sedang dibuka; katalognya bersama.
+$awal       = sqlStokAwal();
+$minim      = sqlStokMinimal();
 $statusExpr = sqlStatusStok($akhir);
 
 $where  = ['m.deleted_at IS NULL', 'm.aktif = 1'];
@@ -53,9 +56,9 @@ if (in_array($status, statusStokSah(), true)) {
 // Yang paling dicari: barang yang ambangnya masih 0, karena justru barang itu
 // yang tidak pernah bisa dinilai statusnya.
 if ($hanya === 'belum') {
-    $where[] = 'm.stok_minimal = 0';
+    $where[] = $minim . ' = 0';
 } elseif ($hanya === 'sudah') {
-    $where[] = 'm.stok_minimal > 0';
+    $where[] = $minim . ' > 0';
 }
 
 $sqlWhere = 'WHERE ' . implode(' AND ', $where);
@@ -63,7 +66,7 @@ $sqlDasar = ' FROM master_barang m ' . sqlJoinAgregat() . ' ' . $sqlWhere;
 
 $ringkas = dbOne("
     SELECT COUNT(*)                                                      AS total,
-           COALESCE(SUM(CASE WHEN m.stok_minimal = 0 THEN 1 ELSE 0 END), 0) AS belum_diatur
+           COALESCE(SUM(CASE WHEN $minim = 0 THEN 1 ELSE 0 END), 0) AS belum_diatur
     $sqlDasar", $params);
 
 $total  = (int)($ringkas['total'] ?? 0);
@@ -75,7 +78,8 @@ $offset = ($meta['page'] - 1) * PAGE_SIZE;
  * ketiga akan membebani seluruh katalog hanya demi 50 baris. */
 $rows = dbAll("
     SELECT m.id, m.sku, m.barcode, m.nama, m.kategori,
-           m.stok_awal, m.stok_minimal,
+           $awal  AS stok_awal,
+           $minim AS stok_minimal,
            COALESCE(i.total, 0) AS masuk_total,
            COALESCE(o.total, 0) AS keluar_total,
            $akhir      AS stok_akhir,
@@ -85,6 +89,7 @@ $rows = dbAll("
                  FROM barang_keluar k
                 WHERE k.master_id = m.id
                   AND k.deleted_at IS NULL
+                  AND " . sqlGudang('k') . "
                   AND k.tanggal >= (CURDATE() - INTERVAL 90 DAY)
            ), 0) AS keluar_per_bulan
     $sqlDasar

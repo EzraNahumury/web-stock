@@ -191,9 +191,9 @@ function petikTeksPdf(buf) {
   /* Stok akhir YANG BERLAKU SEKARANG, bukan opname_item.stok_sistem — kolom itu
      salinan saat sesi dibuat, dan stok sudah bergerak sesudahnya. Membandingkan
      dengan salinannya adalah bug yang baru saja diperbaiki. */
-  const stokKini = Number(nilai("SELECT m.stok_awal"
-    + " + COALESCE((SELECT SUM(jumlah) FROM barang_masuk WHERE master_id = m.id AND deleted_at IS NULL),0)"
-    + " - COALESCE((SELECT SUM(jumlah) FROM barang_keluar WHERE master_id = m.id AND deleted_at IS NULL),0)"
+  const stokKini = Number(nilai("SELECT COALESCE((SELECT gb.stok_awal FROM gudang_barang gb WHERE gb.master_id = m.id AND gb.gudang_id = 1), 0)"
+    + " + COALESCE((SELECT SUM(jumlah) FROM barang_masuk WHERE master_id = m.id AND deleted_at IS NULL AND gudang_id = 1),0)"
+    + " - COALESCE((SELECT SUM(jumlah) FROM barang_keluar WHERE master_id = m.id AND deleted_at IS NULL AND gudang_id = 1),0)"
     + " FROM master_barang m JOIN opname_item i ON i.master_id = m.id WHERE i.id = " + itemId));
   r = await post(S, 'opname/item.php', { id: Number(itemId), stok_hitung: 5, stok_accurate: -12 });
   cek('selisih dihitung terhadap STOK AKHIR yang berlaku', r.body.selisih, 5 - stokKini);
@@ -206,9 +206,9 @@ function petikTeksPdf(buf) {
      bukan angka yang dikerjakan. Uji ini menegaskan keduanya sama. */
   const idB = Number(nilai('SELECT id FROM opname_item WHERE sesi_id = ' + sesiId
     + ' AND master_id IS NOT NULL ORDER BY id LIMIT 1'));
-  const stokB = () => Number(nilai("SELECT m.stok_awal"
-    + " + COALESCE((SELECT SUM(jumlah) FROM barang_masuk WHERE master_id = m.id AND deleted_at IS NULL),0)"
-    + " - COALESCE((SELECT SUM(jumlah) FROM barang_keluar WHERE master_id = m.id AND deleted_at IS NULL),0)"
+  const stokB = () => Number(nilai("SELECT COALESCE((SELECT gb.stok_awal FROM gudang_barang gb WHERE gb.master_id = m.id AND gb.gudang_id = 1), 0)"
+    + " + COALESCE((SELECT SUM(jumlah) FROM barang_masuk WHERE master_id = m.id AND deleted_at IS NULL AND gudang_id = 1),0)"
+    + " - COALESCE((SELECT SUM(jumlah) FROM barang_keluar WHERE master_id = m.id AND deleted_at IS NULL AND gudang_id = 1),0)"
     + " FROM master_barang m JOIN opname_item i ON i.master_id = m.id WHERE i.id = " + idB));
 
   const bersihkanB = () => php("require 'includes/db.php';"
@@ -291,9 +291,9 @@ function petikTeksPdf(buf) {
     + " stok_accurate = NULL, penyesuaian = 'Tidak Disesuaikan', adj_jenis = NULL,"
     + " adj_id = NULL, adj_qty = NULL WHERE sesi_id = " + sesiId + "\"); echo 'ok';");
 
-  const stokDari = (itemId2) => nilai("SELECT m.stok_awal"
-    + " + COALESCE((SELECT SUM(jumlah) FROM barang_masuk WHERE master_id = m.id AND deleted_at IS NULL),0)"
-    + " - COALESCE((SELECT SUM(jumlah) FROM barang_keluar WHERE master_id = m.id AND deleted_at IS NULL),0)"
+  const stokDari = (itemId2) => nilai("SELECT COALESCE((SELECT gb.stok_awal FROM gudang_barang gb WHERE gb.master_id = m.id AND gb.gudang_id = 1), 0)"
+    + " + COALESCE((SELECT SUM(jumlah) FROM barang_masuk WHERE master_id = m.id AND deleted_at IS NULL AND gudang_id = 1),0)"
+    + " - COALESCE((SELECT SUM(jumlah) FROM barang_keluar WHERE master_id = m.id AND deleted_at IS NULL AND gudang_id = 1),0)"
     + " FROM master_barang m JOIN opname_item i ON i.master_id = m.id WHERE i.id = " + itemId2);
 
   const stokAwal = tiga.map(x => Number(stokDari(x)));

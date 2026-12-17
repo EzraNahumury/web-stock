@@ -24,6 +24,15 @@ wajibLoginHalaman();
 $user = userSaatIni();
 $csrf = csrfToken();
 
+/* Gudang dirender di server, bukan diisi JavaScript sesudah halaman muncul.
+ * Kalau diisi belakangan, nama gudang berkedip dari kosong ke terisi tiap
+ * kali halaman dibuka — dan selama kedipan itu layar tidak memberi tahu isi
+ * gudang mana yang sedang ditampilkan. Untuk data yang terpisah per gudang,
+ * ketidakjelasan sesaat itu sudah cukup untuk salah catat. */
+require_once __DIR__ . '/includes/gudang.php';
+$gudangSaya = daftarGudangSaya();
+$gudangKini = gudangAktif();
+
 /** Inisial untuk avatar — dua huruf pertama dari nama. */
 $inisial = '';
 foreach (preg_split('/\s+/', trim($user['nama_lengkap'])) as $kata) {
@@ -71,6 +80,24 @@ if ($inisial === '') {
         </svg>
       </button>
     </div>
+
+    <?php
+    /* Hanya digambar bila akun ini memang boleh membuka lebih dari satu.
+       Pemilih berisi satu pilihan tidak memberi tahu apa pun dan hanya
+       menambah kendali yang tidak melakukan apa-apa. */
+    if (count($gudangSaya) > 1):
+    ?>
+    <div class="sisi-gudang">
+      <label class="sisi-gudang-label" for="pilihGudang">Gudang aktif</label>
+      <select id="pilihGudang" class="sisi-gudang-pilih" onchange="gantiGudang(this.value)">
+        <?php foreach ($gudangSaya as $g): ?>
+        <option value="<?= (int)$g['id'] ?>"<?= (int)$g['id'] === $gudangKini ? ' selected' : '' ?>>
+          <?= e($g['nama']) ?>
+        </option>
+        <?php endforeach; ?>
+      </select>
+    </div>
+    <?php endif; ?>
 
     <nav class="sisi-nav" id="sisiNav" aria-label="Menu utama"></nav>
 

@@ -29,7 +29,7 @@ $kategori = ambilStr($_GET, 'kategori', 20);
 $status   = ambilStr($_GET, 'status', 20);
 $page     = ambilHalaman();
 
-$where  = ['d.deleted_at IS NULL'];
+$where  = ['d.deleted_at IS NULL', sqlGudang('d')];
 $params = [];
 
 if ($q !== '') {
@@ -76,13 +76,8 @@ $rows = dbAll(
             m.kategori AS kategori_barang,
             u.nama_lengkap  AS oleh,
             us.nama_lengkap AS selesai_oleh,
-            CASE WHEN d.master_id IS NULL THEN NULL ELSE (
-                m.stok_awal
-                + COALESCE((SELECT SUM(jumlah) FROM barang_masuk
-                             WHERE master_id = m.id AND deleted_at IS NULL), 0)
-                - COALESCE((SELECT SUM(jumlah) FROM barang_keluar
-                             WHERE master_id = m.id AND deleted_at IS NULL), 0)
-            ) END AS stok_akhir,
+            CASE WHEN d.master_id IS NULL THEN NULL
+                 ELSE " . sqlStokAkhirKorelasi('m.id') . " END AS stok_akhir,
             CASE WHEN d.master_id IS NULL THEN NULL
                  ELSE " . sqlDeadstokTertahan('m.id') . " END AS tertahan
        FROM deadstok d

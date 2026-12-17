@@ -27,7 +27,7 @@ if ($id <= 0) {
     jsonError('ID retur tidak valid.');
 }
 
-$r = dbOne('SELECT * FROM retur WHERE id = ? AND deleted_at IS NULL', [$id]);
+$r = dbOne('SELECT * FROM retur WHERE id = ? AND deleted_at IS NULL AND ' . sqlGudang(), [$id]);
 if ($r === null) {
     jsonError('Retur tidak ditemukan.', 404);
 }

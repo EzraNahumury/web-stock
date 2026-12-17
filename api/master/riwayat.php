@@ -32,9 +32,14 @@ if (!in_array($jenis, ['masuk', 'keluar'], true)) {
 }
 
 $item = dbOne(
-    'SELECT id, sku, barcode, nama, stok_awal, stok_minimal, kategori
-       FROM master_barang WHERE id = ? AND deleted_at IS NULL',
-    [$masterId]
+    'SELECT m.id, m.sku, m.barcode, m.nama, m.kategori,
+            COALESCE(g.stok_awal, 0)    AS stok_awal,
+            COALESCE(g.stok_minimal, 0) AS stok_minimal
+       FROM master_barang m
+       LEFT JOIN gudang_barang g
+              ON g.master_id = m.id AND g.gudang_id = ?
+      WHERE m.id = ? AND m.deleted_at IS NULL',
+    [gudangAktif(), $masterId]
 );
 if ($item === null) {
     jsonError('Barang tidak ditemukan.', 404);
@@ -44,12 +49,18 @@ $tabel   = $jenis === 'masuk' ? 'barang_masuk' : 'barang_keluar';
 $isKel   = $jenis === 'keluar';
 $perPage = 25;   // popup, bukan halaman penuh
 
+// Popup ini dibuka dari angka MASUK/KELUAR di dashboard, dan angka itu
+// sudah per gudang. Tanpa penyaring yang sama di sini, rinciannya tidak
+// akan pernah berjumlah sama dengan angka yang diklik.
+$sgd = sqlGudang();
+
 $total = (int)dbValue(
-    "SELECT COUNT(*) FROM $tabel WHERE master_id = ? AND deleted_at IS NULL",
+    "SELECT COUNT(*) FROM $tabel WHERE master_id = ? AND deleted_at IS NULL AND $sgd",
     [$masterId]
 );
 $totalJumlah = (int)dbValue(
-    "SELECT COALESCE(SUM(jumlah), 0) FROM $tabel WHERE master_id = ? AND deleted_at IS NULL",
+    "SELECT COALESCE(SUM(jumlah), 0) FROM $tabel
+      WHERE master_id = ? AND deleted_at IS NULL AND $sgd",
     [$masterId]
 );
 
@@ -66,7 +77,7 @@ $rows = dbAll(
        FROM $tabel t
        LEFT JOIN users u ON u.id = t.user_id
        $joinExtra
-      WHERE t.master_id = ? AND t.deleted_at IS NULL
+      WHERE t.master_id = ? AND t.deleted_at IS NULL AND t.gudang_id = " . (int)gudangAktif() . "
       ORDER BY t.tanggal DESC, t.id DESC
       LIMIT $perPage OFFSET $offset",
     [$masterId]
@@ -85,7 +96,7 @@ unset($r);
 // menelusuri seluruh halaman.
 $perKet = dbAll(
     "SELECT keterangan, COUNT(*) AS jml, SUM(jumlah) AS unit
-       FROM $tabel WHERE master_id = ? AND deleted_at IS NULL
+       FROM $tabel WHERE master_id = ? AND deleted_at IS NULL AND $sgd
       GROUP BY keterangan ORDER BY unit DESC",
     [$masterId]
 );

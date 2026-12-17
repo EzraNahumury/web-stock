@@ -55,7 +55,7 @@ $ketMasuk = array_column(
 
 $hasil = dbTransaksi(static function (PDO $pdo) use ($ketMasuk) {
     $retur = $pdo->query(
-        'SELECT id, tanggal, master_id, barcode, nama, jumlah, status, masuk_id
+        'SELECT id, gudang_id, tanggal, master_id, barcode, nama, jumlah, status, masuk_id
            FROM retur WHERE deleted_at IS NULL ORDER BY id'
     );
     $stTaut = $pdo->prepare('UPDATE retur SET masuk_id = ? WHERE id = ?');

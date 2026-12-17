@@ -34,7 +34,7 @@ if ($id <= 0) {
     jsonError('ID pertukaran tidak valid.');
 }
 
-$t = dbOne('SELECT * FROM pertukaran_barang WHERE id = ? AND deleted_at IS NULL', [$id]);
+$t = dbOne('SELECT * FROM pertukaran_barang WHERE id = ? AND deleted_at IS NULL AND ' . sqlGudang(), [$id]);
 if ($t === null) {
     jsonError('Catatan pertukaran tidak ditemukan.', 404);
 }

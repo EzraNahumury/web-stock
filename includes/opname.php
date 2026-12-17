@@ -97,11 +97,14 @@ function sinkronPenyesuaianStok(PDO $pdo, array $item, bool $sesuaikan): array
 
     // no_pesanan pada barang_keluar punya DEFAULT '', jadi tidak perlu
     // disebut — kolomnya sama untuk kedua arah.
+    // Koreksi opname mendarat di gudang yang sesinya sedang dibuka. Baris
+    // koreksi yang salah gudang menggeser stok dua gudang sekaligus: yang
+    // satu tidak terkoreksi, yang lain terkoreksi tanpa pernah dihitung.
     $st = $pdo->prepare(
-        "INSERT INTO $tabel (tanggal, master_id, barcode, nama, jumlah, keterangan, user_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?)"
+        "INSERT INTO $tabel (gudang_id, tanggal, master_id, barcode, nama, jumlah, keterangan, user_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
     );
-    $st->execute([$hariIni, $masterId, $item['barcode'], $item['nama'], $qty, KET_PENYESUAIAN, userId()]);
+    $st->execute([gudangAktif(), $hariIni, $masterId, $item['barcode'], $item['nama'], $qty, KET_PENYESUAIAN, userId()]);
 
     return ['jenis' => $jenis, 'id' => (int)$pdo->lastInsertId(), 'qty' => $qty];
 }
@@ -177,14 +180,9 @@ function filterOpnameItem(array $src, int $sesiId, bool $bekuSesi = false): arra
         $where[] = $bekuSesi
             ? 'i.stok_hitung IS NOT NULL AND i.stok_hitung <> i.stok_sistem'
             : "i.stok_hitung IS NOT NULL AND i.stok_hitung <> (
-            CASE WHEN i.master_id IS NULL THEN i.stok_sistem ELSE (
-                SELECT m.stok_awal
-                     + COALESCE((SELECT SUM(jumlah) FROM barang_masuk
-                                  WHERE master_id = m.id AND deleted_at IS NULL), 0)
-                     - COALESCE((SELECT SUM(jumlah) FROM barang_keluar
-                                  WHERE master_id = m.id AND deleted_at IS NULL), 0)
-                  FROM master_barang m WHERE m.id = i.master_id
-            ) END)";
+            CASE WHEN i.master_id IS NULL THEN i.stok_sistem
+                 ELSE " . sqlStokAkhirKorelasi('i.master_id') . "
+            END)";
     } elseif ($hanya === 'belum') {
         $where[] = 'i.stok_hitung IS NULL';
     } elseif ($hanya === 'disesuaikan') {

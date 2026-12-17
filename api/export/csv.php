@@ -97,7 +97,7 @@ switch ($jenis) {
     case 'opname':
         $sesiId = ambilInt($_GET, 'id', 0);
         $sesi   = $sesiId > 0
-            ? dbOne('SELECT * FROM opname_sesi WHERE id = ? AND deleted_at IS NULL', [$sesiId])
+            ? dbOne('SELECT * FROM opname_sesi WHERE id = ? AND deleted_at IS NULL AND ' . sqlGudang(), [$sesiId])
             : null;
         if ($sesi === null) {
             http_response_code(404);

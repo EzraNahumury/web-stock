@@ -9,6 +9,94 @@ berubah**, dan **bagaimana memastikannya jalan**.
 
 ---
 
+## 17 Desember 2026 — gudang kedua: Ayres Solo
+
+Permintaannya: seluruh alur yang sudah ada, dipakai lagi untuk gudang Ayres
+Solo, **satu web dan satu login**, tapi stok dan log aktivitasnya tidak boleh
+tercampur dengan yang sekarang.
+
+### Yang dipilih, dan kenapa
+
+Dua gudang di dalam satu aplikasi, bukan dua pemasangan terpisah — karena
+yang diminta satu web. Konsekuensinya: pemisahan datanya bergantung pada
+penyaring di tiap query, bukan pada dua basis data yang memang tidak saling
+kenal. Itu bentuk kegagalan yang jahat: query yang lupa disaring **tidak
+melempar galat apa pun**, ia hanya mengembalikan baris gudang lain, dan
+angkanya baru ketahuan salah berbulan kemudian saat stok opname.
+
+Jadi penjaganya bukan ketelitian, melainkan dua hal yang berdiri sendiri:
+
+**`tools/http/uji_gudang.cjs`** — mengisi data di dua gudang lalu memukul
+setiap endpoint daftar dan menuntut nol baris bocor. 55 penegasan. Uji ini
+menemukan dua bug sebelum deploy: `opname/detail.php` membuka sesi gudang lain
+lewat tebak-id, dan `minimal/list.php` yang penyaringnya tidak ter-interpolasi
+karena kutip tunggal.
+
+**Kolom lama diganti nama, bukan dibiarkan** (migrasi 040). `stok_awal` dan
+`stok_minimal` pindah dari `master_barang` ke `gudang_barang`; yang lama
+menjadi `stok_awal_arsip`. Kalau dibiarkan apa adanya, setiap query yang luput
+diperbarui akan membaca angka AVA dan menyajikannya sebagai stok Solo tanpa
+galat sama sekali. Sekarang yang terlewat gagal seketika dengan
+`Unknown column`.
+
+### Apa yang dipisah, apa yang tidak
+
+| | |
+|---|---|
+| **Terpisah** | Stok awal, ambang minimal, barang masuk/keluar, retur, pertukaran, deadstok, sesi opname, impor PDF, log aktivitas |
+| **Bersama** | Katalog barang, kategori, keterangan, akun pengguna |
+
+Katalog sengaja bersama: kedua gudang menjual barang yang sama, jadi barang
+baru langsung ada di dua-duanya. Yang berbeda hanya angkanya — di gudang yang
+belum mengisinya, stoknya nol.
+
+### Yang berubah di layar
+
+- **Pemilih gudang** di atas menu sidebar. Hanya muncul bila akun itu memang
+  boleh membuka lebih dari satu. Berganti gudang memuat ulang halaman penuh:
+  satu sisa dari gudang sebelumnya yang lolos ke layar gudang baru adalah
+  persis kekeliruan yang pemisahan ini dibuat untuk mencegah.
+- **Kotak "Gudang yang boleh dibuka"** di layar Pengguna, terpisah dari kotak
+  menu dan kotak hapus.
+- **Kolom Gudang** di tabel Pengguna.
+- **Nama gudang di kepala setiap laporan PDF.** Dua laporan stok dari dua
+  gudang terlihat sama persis di atas kertas, dan yang satu dipakai untuk
+  memutuskan order gudang yang lain.
+
+### Tidak ada akun yang berubah
+
+Bawaan hak gudang adalah **gudang 1 saja**, bukan "semua". Dengan bawaan
+"semua", setiap akun yang sudah ada mendadak bisa melihat isi gudang Solo pada
+deploy berikutnya tanpa ada yang memutuskan itu. Admin membuka seluruhnya
+karena perannya — tanpa itu tidak ada seorang pun yang bisa membuka gudang
+kedua untuk pertama kalinya.
+
+### Ikut ketahuan: kotak "Boleh menghapus" tidak pernah muncul
+
+Kotak hak hapus yang dikirim 3 Desember (commit `47d5031`) **tidak pernah
+tergambar di browser**. `isiPilihanPengguna()` memakai `grupAda` di luar blok
+`if` tempat ia dideklarasikan dengan `const`, sehingga melempar
+`grupAda is not defined` sebelum sampai ke kotaknya. Uji layar waktu itu belum
+memanggil fungsi tahap-kedua itu sama sekali, jadi tidak ada yang menangkapnya.
+
+Sudah diperbaiki, dan `tools/uji_layar.js` kini memanggil `renderPengguna`,
+`isiPilihanPengguna` (dua kali, supaya jalur "sudah pernah diisi" ikut
+terlewati), `onPeranBerubah`, dan `onGudangBerubah`.
+
+### Memastikannya jalan
+
+```
+uji_menu · uji_pdf_parser · uji_layar · uji_html · uji_collation   OK
+12 suite HTTP termasuk uji_gudang                                  SEMUA LOLOS
+uji_gudang lolos juga di collation produksi (:8100)
+```
+
+Migrasi 028–040 jalan otomatis saat deploy. Sesudah deploy, admin perlu
+mencentang gudang Ayres Solo pada akun yang memang harus membukanya; sebelum
+itu, semua akun tetap persis seperti sebelumnya.
+
+---
+
 ### Stok awal mengikuti hasil opname — tanpa menghapus apa pun
 
 Permintaan ketiga, sesudah dipilih jalannya. `stok_akhir = stok_awal + masuk −

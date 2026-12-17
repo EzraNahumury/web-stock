@@ -40,6 +40,9 @@ function buatElemen(id) {
         disabled: false,
         selectedIndex: 0,
         options: [],
+        // Dipakai penjaga "sudah pernah diisi?" di isiPilihanPengguna().
+        // Tanpa ini fungsinya melempar di sandbox, padahal di browser tidak.
+        children: [],
         href: '',
         dataset: {},
         style: { display: '', width: '' },
@@ -153,7 +156,10 @@ vm.runInContext(
  * yang dibutuhkan disalin sendiri dari dalam sandbox. */
 const DIPAKAI = ['TABS', 'switchTab', 'renderContent', 'refreshDashboard', 'refreshRetur',
                  'refreshMasterTable', 'refreshKategori', 'refreshKeterangan',
-                 'refreshLog', 'refreshGalatSistem', 'renderTransaksiTable'];
+                 'refreshLog', 'refreshGalatSistem', 'renderTransaksiTable',
+                 // Layar Pengguna dan tahap kedua penggambarannya.
+                 'renderPengguna', 'isiPilihanPengguna', 'onPeranBerubah',
+                 'onGudangBerubah'];
 
 vm.runInContext(
     fs.readFileSync(path.join(akar, 'assets/js/app.js'), 'utf8')
@@ -209,9 +215,23 @@ async function coba(label, fn) {
         ['refreshGalatSistem', () => uji.refreshGalatSistem()],
         ['renderTransaksiTable(masuk)', () => uji.renderTransaksiTable('masuk')],
         ['renderTransaksiTable(keluar)', () => uji.renderTransaksiTable('keluar')],
+        /* Layar Pengguna digambar dua tahap: renderPengguna() memasang
+         * kerangkanya, isiPilihanPengguna() mengisi daftar centangnya.
+         * Tahap kedua tidak pernah diuji — dan di situlah kotak "Boleh
+         * menghapus" diam-diam melempar "grupAda is not defined" sejak
+         * dikirim, sehingga kotaknya tidak pernah muncul sama sekali di
+         * browser. Dipanggil DUA KALI: panggilan kedua melewati penjaga
+         * !children.length, jalur yang justru patah waktu itu. */
+        ['renderPengguna', () => uji.renderPengguna()],
+        ['isiPilihanPengguna', () => uji.isiPilihanPengguna()],
+        ['isiPilihanPengguna (ulang)', () => uji.isiPilihanPengguna()],
+        ['onPeranBerubah', () => uji.onPeranBerubah()],
+        ['onGudangBerubah', () => uji.onGudangBerubah()],
     ];
     for (const [label, fn] of refresh) {
-        if (typeof uji[label.split('(')[0]] !== 'function') {
+        // Label boleh memuat keterangan dalam kurung ("... (ulang)");
+        // nama fungsinya adalah bagian sebelum kurung, tanpa spasi sisa.
+        if (typeof uji[label.split('(')[0].trim()] !== 'function') {
             gagal++;
             console.log('  GAGAL ' + label + ' — fungsinya tidak ditemukan');
             continue;

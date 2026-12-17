@@ -21,7 +21,7 @@ $sampai = trim((string)($_GET['sampai'] ?? ''));
 $status = ambilStr($_GET, 'status', 30);
 $page   = ambilHalaman();
 
-$where  = ['r.deleted_at IS NULL'];
+$where  = ['r.deleted_at IS NULL', sqlGudang('r')];
 $params = [];
 
 if ($q !== '') {

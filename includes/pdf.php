@@ -240,6 +240,22 @@ class PdfTabel
     public function siapkan(string $judul, array $meta, array $kolom): void
     {
         $this->judul = $judul;
+
+        /* Nama gudang disisipkan PALING DEPAN di kepala tiap laporan, dan
+         * dilakukan di sini — bukan diserahkan ke tiap pemanggil — supaya
+         * tidak ada satu jenis laporan pun yang terlewat.
+         *
+         * Angka di lembar cetak kehilangan konteksnya begitu lembarnya
+         * dicetak: dua laporan stok dari dua gudang terlihat sama persis,
+         * dan yang satu dipakai untuk memutuskan order gudang yang lain.
+         * Hanya ditulis bila gudangnya memang lebih dari satu; selama masih
+         * satu, barisnya cuma kebisingan. */
+        require_once __DIR__ . '/gudang.php';
+        if (count(daftarGudang()) > 1 && !isset($meta['Gudang'])) {
+            $g    = gudangAktifInfo();
+            $meta = array_merge(['Gudang' => $g['nama']], $meta);
+        }
+
         $this->meta  = $meta;
 
         $tersedia = $this->lebarHalaman - 2 * $this->tepi;

@@ -27,7 +27,7 @@ if ($id <= 0) {
     jsonError('ID sesi tidak valid.');
 }
 
-$s = dbOne('SELECT * FROM opname_sesi WHERE id = ? AND deleted_at IS NULL', [$id]);
+$s = dbOne('SELECT * FROM opname_sesi WHERE id = ? AND deleted_at IS NULL AND ' . sqlGudang(), [$id]);
 if ($s === null) {
     jsonError('Sesi opname tidak ditemukan.', 404);
 }

@@ -50,7 +50,7 @@ if ($kategori !== '' && !in_array($kategori, daftarKategori(), true)) {
 
 /* --- Ubah ---------------------------------------------------------------- */
 if ($id > 0) {
-    $lama = dbOne('SELECT * FROM opname_sesi WHERE id = ? AND deleted_at IS NULL', [$id]);
+    $lama = dbOne('SELECT * FROM opname_sesi WHERE id = ? AND deleted_at IS NULL AND ' . sqlGudang(), [$id]);
     if ($lama === null) {
         jsonError('Sesi opname tidak ditemukan.', 404);
     }
@@ -91,13 +91,9 @@ if ($id > 0) {
             $pdo->prepare(
                 "UPDATE opname_item i
                     LEFT JOIN master_barang m ON m.id = i.master_id
-                      SET i.stok_tutup = CASE WHEN i.master_id IS NULL THEN i.stok_sistem ELSE (
-                              m.stok_awal
-                              + COALESCE((SELECT SUM(jumlah) FROM barang_masuk
-                                           WHERE master_id = m.id AND deleted_at IS NULL), 0)
-                              - COALESCE((SELECT SUM(jumlah) FROM barang_keluar
-                                           WHERE master_id = m.id AND deleted_at IS NULL), 0)
-                          ) END
+                      SET i.stok_tutup = CASE WHEN i.master_id IS NULL THEN i.stok_sistem
+                              ELSE " . sqlStokAkhirKorelasi('i.master_id') . "
+                          END
                     WHERE i.sesi_id = ?"
             )->execute([$id]);
         } elseif ($bukaLagi) {
@@ -124,24 +120,33 @@ if ($id > 0) {
 /* --- Buat + salin isinya ------------------------------------------------- */
 $hasil = dbTransaksi(static function (PDO $pdo) use ($nama, $periode, $tanggal, $kategori, $status, $catatan) {
     $st = $pdo->prepare(
-        'INSERT INTO opname_sesi (nama, periode, tanggal, kategori, status, catatan, user_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?)'
+        'INSERT INTO opname_sesi (gudang_id, nama, periode, tanggal, kategori, status, catatan, user_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
     );
-    $st->execute([$nama, $periode, $tanggal, $kategori, $status, $catatan, userId()]);
+    $st->execute([gudangAktif(), $nama, $periode, $tanggal, $kategori, $status, $catatan, userId()]);
     $sesiId = (int)$pdo->lastInsertId();
 
     // Stok menurut sistem sampai dengan tanggal opname.
+    /* Seluruh angka di sini milik satu gudang: stok awalnya dari
+     * gudang_barang, mutasinya disaring gudang_id. Katalognya tetap
+     * bersama, jadi daftar barang yang dihitung sama di kedua gudang —
+     * yang berbeda hanya stok sistemnya. */
+    $gd     = (int)gudangAktif();
     $params = [$sesiId, $tanggal, $tanggal];
     $sql = 'INSERT INTO opname_item
               (sesi_id, master_id, sku, barcode, nama, kategori, stok_sistem)
             SELECT ?, m.id, m.sku, m.barcode, m.nama, m.kategori,
-                   m.stok_awal + COALESCE(i.total,0) - COALESCE(o.total,0)
+                   COALESCE(g.stok_awal,0) + COALESCE(i.total,0) - COALESCE(o.total,0)
               FROM master_barang m
+              LEFT JOIN gudang_barang g
+                     ON g.master_id = m.id AND g.gudang_id = ' . $gd . '
               LEFT JOIN (SELECT master_id, SUM(jumlah) AS total FROM barang_masuk
                           WHERE deleted_at IS NULL AND master_id IS NOT NULL AND tanggal <= ?
+                            AND gudang_id = ' . $gd . '
                           GROUP BY master_id) i ON i.master_id = m.id
               LEFT JOIN (SELECT master_id, SUM(jumlah) AS total FROM barang_keluar
                           WHERE deleted_at IS NULL AND master_id IS NOT NULL AND tanggal <= ?
+                            AND gudang_id = ' . $gd . '
                           GROUP BY master_id) o ON o.master_id = m.id
              WHERE m.deleted_at IS NULL AND m.aktif = 1';
     if ($kategori !== '') {

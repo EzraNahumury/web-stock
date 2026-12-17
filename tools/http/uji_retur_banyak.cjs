@@ -62,9 +62,9 @@ const masukRetur = (p) =>
   "SELECT COUNT(*) FROM barang_masuk bm JOIN retur r ON r.masuk_id = bm.id"
   + " WHERE r.no_pesanan = '" + p + "' AND bm.deleted_at IS NULL";
 const stok = (id) =>
-  "SELECT m.stok_awal"
-  + " + COALESCE((SELECT SUM(jumlah) FROM barang_masuk WHERE master_id = m.id AND deleted_at IS NULL),0)"
-  + " - COALESCE((SELECT SUM(jumlah) FROM barang_keluar WHERE master_id = m.id AND deleted_at IS NULL),0)"
+  "SELECT COALESCE((SELECT gb.stok_awal FROM gudang_barang gb WHERE gb.master_id = m.id AND gb.gudang_id = 1), 0)"
+  + " + COALESCE((SELECT SUM(jumlah) FROM barang_masuk WHERE master_id = m.id AND deleted_at IS NULL AND gudang_id = 1),0)"
+  + " - COALESCE((SELECT SUM(jumlah) FROM barang_keluar WHERE master_id = m.id AND deleted_at IS NULL AND gudang_id = 1),0)"
   + " FROM master_barang m WHERE m.id = " + id;
 
 (async () => {

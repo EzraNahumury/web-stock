@@ -51,6 +51,7 @@ function userSaatIni(): ?array
         return null;
     }
     require_once __DIR__ . '/izin.php';
+    require_once __DIR__ . '/gudang.php';
     $db = userDb();
 
     // Peran dan hak akses diambil dari database, bukan dari isi sesi:
@@ -68,6 +69,12 @@ function userSaatIni(): ?array
         // memutuskan tombol hapus mana yang digambar; yang menegakkan tetap
         // periksaIzinApi(), bukan daftar ini.
         'boleh_hapus'  => hapusSaya(),
+        // Gudang yang sedang dibuka, dan daftar yang boleh dipilih. Layar
+        // memakainya untuk menggambar pemilih gudang; yang menegakkan
+        // pemisahan datanya tetap penyaring gudangAktif() di tiap query,
+        // bukan daftar ini.
+        'gudang'       => gudangAktifInfo(),
+        'gudang_saya'  => daftarGudangSaya(),
     ];
 }
 
@@ -230,10 +237,12 @@ function wajibCsrf(?array $body = null): void
 function catatAktivitas(string $aksi, string $entitas, ?int $entitasId = null, array $detail = []): void
 {
     try {
+        require_once __DIR__ . '/gudang.php';
         dbExec(
-            'INSERT INTO activity_log (user_id, aksi, entitas, entitas_id, detail, ip)
-             VALUES (?, ?, ?, ?, ?, ?)',
+            'INSERT INTO activity_log (gudang_id, user_id, aksi, entitas, entitas_id, detail, ip)
+             VALUES (?, ?, ?, ?, ?, ?, ?)',
             [
+                gudangAktif(),
                 userId(),
                 $aksi,
                 $entitas,

@@ -217,7 +217,7 @@ if ($banyak) {
 if ($id > 0) {
     $bersih = $baris[0];
 
-    $lama = dbOne('SELECT * FROM retur WHERE id = ? AND deleted_at IS NULL', [$id]);
+    $lama = dbOne('SELECT * FROM retur WHERE id = ? AND deleted_at IS NULL AND ' . sqlGudang(), [$id]);
     if ($lama === null) {
         jsonError('Retur tidak ditemukan.', 404);
     }
@@ -261,18 +261,22 @@ if ($id > 0) {
 /* Satu transaksi untuk seluruh pesanan. INSERT-nya disiapkan sekali lalu
  * dipakai ulang; sinkronMasukRetur() membuat baris barang masuk milik tiap
  * baris, jadi tiap produk tetap punya tautan stoknya sendiri. */
-$ids = dbTransaksi(static function (PDO $pdo) use ($baris) {
+$gudangId = gudangAktif();
+$ids = dbTransaksi(static function (PDO $pdo) use ($baris, $gudangId) {
     $st = $pdo->prepare(
         'INSERT INTO retur
-            (tanggal, no_pesanan, master_id, barcode, sku, nama, jumlah, status,
+            (gudang_id, tanggal, no_pesanan, master_id, barcode, sku, nama, jumlah, status,
              keterangan, masuk_id, user_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     );
 
     $ids = [];
     foreach ($baris as $b) {
+        // Baris masuknya mengikuti gudang returnya, bukan sebaliknya.
+        $b['gudang_id'] = $gudangId;
         $masukId = sinkronMasukRetur($pdo, $b, null);
         $st->execute([
+            $gudangId,
             $b['tanggal'], $b['no_pesanan'], $b['master_id'], $b['barcode'],
             $b['sku'], $b['nama'], $b['jumlah'], $b['status'], $b['keterangan'],
             $masukId, userId(),

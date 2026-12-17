@@ -38,9 +38,12 @@ require_once __DIR__ . '/helpers.php';
  */
 function opnameTerakhirDitutup(): ?array
 {
+    // Patokannya opname gudang ini. Memakai opname gudang lain berarti
+    // menghitung stok awal sejak tanggal yang raknya tidak pernah dihitung.
     $s = dbOne(
         "SELECT id, nama, periode, tanggal FROM opname_sesi
           WHERE status = 'selesai' AND deleted_at IS NULL
+            AND " . sqlGudang() . "
           ORDER BY tanggal DESC, id DESC LIMIT 1"
     );
     if ($s === null) {
@@ -115,7 +118,10 @@ function kueriRiwayat(array $f): array
 
     // Satu subquery agregat per arah per jangkauan waktu.
     $agregat = static function (string $tabel, string $alias, array $syarat, array &$params) {
-        $where = ['deleted_at IS NULL', 'master_id IS NOT NULL'];
+        // Penyaring gudang ditanam sebagai angka, bukan parameter: urutan
+        // parameter di sini dibangun berdampingan dengan SQL-nya, dan satu
+        // parameter tambahan di tengah akan menggeser sisanya diam-diam.
+        $where = ['deleted_at IS NULL', 'master_id IS NOT NULL', sqlGudang()];
         foreach ($syarat as $s) {
             $where[]  = $s[0];
             $params[] = $s[1];
@@ -156,7 +162,10 @@ function kueriRiwayat(array $f): array
     }
 
     return [
-        'sql'    => ' FROM master_barang m' . $join . ' WHERE ' . implode(' AND ', $where),
+        // Stok awal periode kini dari gudang_barang, bukan master_barang:
+        // katalognya bersama, isi raknya tidak.
+        'sql'    => ' FROM master_barang m' . sqlJoinStokGudang() . $join
+                  . ' WHERE ' . implode(' AND ', $where),
         'params' => $params,
     ];
 }
@@ -165,8 +174,8 @@ function kueriRiwayat(array $f): array
 function sqlAwalPeriode(array $f): string
 {
     return $f['dari'] !== ''
-        ? '(m.stok_awal + COALESCE(sm.total,0) - COALESCE(sk.total,0))'
-        : 'm.stok_awal';
+        ? '(COALESCE(g.stok_awal,0) + COALESCE(sm.total,0) - COALESCE(sk.total,0))'
+        : 'COALESCE(g.stok_awal,0)';
 }
 
 /**

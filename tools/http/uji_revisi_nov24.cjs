@@ -186,9 +186,9 @@ const TANDA = 'UJIN24';
   const brg = JSON.parse(php("require 'includes/db.php'; echo json_encode(dbOne("
     + "\"SELECT id, barcode, nama FROM master_barang WHERE deleted_at IS NULL"
     + " AND barcode <> '' ORDER BY id LIMIT 1\"));"));
-  const stok = () => Number(nilai("SELECT m.stok_awal"
-    + " + COALESCE((SELECT SUM(jumlah) FROM barang_masuk WHERE master_id = m.id AND deleted_at IS NULL),0)"
-    + " - COALESCE((SELECT SUM(jumlah) FROM barang_keluar WHERE master_id = m.id AND deleted_at IS NULL),0)"
+  const stok = () => Number(nilai("SELECT COALESCE((SELECT gb.stok_awal FROM gudang_barang gb WHERE gb.master_id = m.id AND gb.gudang_id = 1), 0)"
+    + " + COALESCE((SELECT SUM(jumlah) FROM barang_masuk WHERE master_id = m.id AND deleted_at IS NULL AND gudang_id = 1),0)"
+    + " - COALESCE((SELECT SUM(jumlah) FROM barang_keluar WHERE master_id = m.id AND deleted_at IS NULL AND gudang_id = 1),0)"
     + " FROM master_barang m WHERE m.id = " + brg.id));
 
   php("require 'includes/db.php';"
@@ -315,9 +315,9 @@ const TANDA = 'UJIN24';
     + "db()->exec(\"DELETE FROM activity_log WHERE entitas IN ('opname','keluar','masuk','import')\"); echo 'ok';");
   cek('sesi uji terhapus', nilai("SELECT COUNT(*) FROM opname_sesi WHERE id > " + sesiAwal), '0');
   cek('barang keluar uji terhapus', nilai("SELECT COUNT(*) FROM barang_keluar WHERE id > " + keluarAwal), '0');
-  cek('stok kembali seperti semula', stok(), Number(nilai("SELECT m.stok_awal"
-    + " + COALESCE((SELECT SUM(jumlah) FROM barang_masuk WHERE master_id = m.id AND deleted_at IS NULL),0)"
-    + " - COALESCE((SELECT SUM(jumlah) FROM barang_keluar WHERE master_id = m.id AND deleted_at IS NULL),0)"
+  cek('stok kembali seperti semula', stok(), Number(nilai("SELECT COALESCE((SELECT gb.stok_awal FROM gudang_barang gb WHERE gb.master_id = m.id AND gb.gudang_id = 1), 0)"
+    + " + COALESCE((SELECT SUM(jumlah) FROM barang_masuk WHERE master_id = m.id AND deleted_at IS NULL AND gudang_id = 1),0)"
+    + " - COALESCE((SELECT SUM(jumlah) FROM barang_keluar WHERE master_id = m.id AND deleted_at IS NULL AND gudang_id = 1),0)"
     + " FROM master_barang m WHERE m.id = " + brg.id)));
 
   console.log(gagal ? '\nADA ' + gagal + ' YANG GAGAL' : '\nSEMUA LOLOS');

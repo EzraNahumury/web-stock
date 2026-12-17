@@ -80,12 +80,15 @@ function sinkronMasukRetur(PDO $pdo, array $r, ?int $masukId, ?bool $paksaMasuk 
         return $masukId;
     }
 
+    // Retur menambah stok di gudang tempat returnya dicatat, bukan di gudang
+    // bawaan: baris masuk yang mendarat di gudang lain menaikkan stok yang
+    // raknya tidak pernah menerima barangnya.
     $st = $pdo->prepare(
-        'INSERT INTO barang_masuk (tanggal, master_id, barcode, nama, jumlah, keterangan, user_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?)'
+        'INSERT INTO barang_masuk (gudang_id, tanggal, master_id, barcode, nama, jumlah, keterangan, user_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
     );
     $st->execute([
-        $r['tanggal'], $r['master_id'], $r['barcode'], $r['nama'],
+        gudangBaris($r), $r['tanggal'], $r['master_id'], $r['barcode'], $r['nama'],
         $r['jumlah'], KET_RETUR_MASUK, userId(),
     ]);
     return (int)$pdo->lastInsertId();

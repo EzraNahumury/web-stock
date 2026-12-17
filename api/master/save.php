@@ -2,6 +2,12 @@
 /**
  * POST api/master/save.php — tambah atau ubah master barang.
  * Body: { id?, sku, barcode, nama, stok_awal, stok_minimal, kategori }
+ *
+ * Katalognya dipakai bersama seluruh gudang: nama, barcode, SKU, dan
+ * kategori yang disimpan di sini berlaku di mana saja. Dua angkanya tidak —
+ * stok awal dan ambang minimal adalah keadaan satu rak, jadi keduanya
+ * disimpan ke gudang_barang milik gudang yang sedang dibuka, dan mengubah
+ * keduanya di satu gudang tidak menyentuh gudang lain.
  */
 
 declare(strict_types=1);
@@ -62,13 +68,20 @@ if ($id > 0) {
     // Barcode yang diisi manual dianggap asli lagi.
     $asli = ($barcode !== $lama['barcode']) ? 1 : (int)$lama['barcode_asli'];
 
+    $gudangId = gudangAktif();
+    $stokLama = dbOne(
+        'SELECT stok_awal, stok_minimal FROM gudang_barang
+          WHERE gudang_id = ? AND master_id = ?',
+        [$gudangId, $id]
+    );
+
     dbExec(
         'UPDATE master_barang
-            SET sku = ?, barcode = ?, nama = ?, stok_awal = ?, stok_minimal = ?,
-                kategori = ?, barcode_asli = ?
+            SET sku = ?, barcode = ?, nama = ?, kategori = ?, barcode_asli = ?
           WHERE id = ?',
-        [$sku, $barcode, $nama, $stokAwal, $stokMinimal, $kategori, $asli, $id]
+        [$sku, $barcode, $nama, $kategori, $asli, $id]
     );
+    simpanStokGudang($gudangId, $id, $stokAwal, $stokMinimal);
 
     catatAktivitas('update', 'master', $id, [
         'nama'    => $nama,
@@ -76,8 +89,8 @@ if ($id > 0) {
         'sebelum' => [
             'nama'         => $lama['nama'],
             'barcode'      => $lama['barcode'],
-            'stok_awal'    => (int)$lama['stok_awal'],
-            'stok_minimal' => (int)$lama['stok_minimal'],
+            'stok_awal'    => (int)($stokLama['stok_awal'] ?? 0),
+            'stok_minimal' => (int)($stokLama['stok_minimal'] ?? 0),
         ],
     ]);
 
@@ -85,11 +98,18 @@ if ($id > 0) {
 }
 
 dbExec(
-    'INSERT INTO master_barang (sku, barcode, nama, stok_awal, stok_minimal, kategori, barcode_asli)
-     VALUES (?, ?, ?, ?, ?, ?, 1)',
-    [$sku, $barcode, $nama, $stokAwal, $stokMinimal, $kategori]
+    'INSERT INTO master_barang (sku, barcode, nama, kategori, barcode_asli)
+     VALUES (?, ?, ?, ?, 1)',
+    [$sku, $barcode, $nama, $kategori]
 );
 $baruId = dbLastId();
+
+/* Barangnya langsung ada di katalog seluruh gudang — itu memang maksud
+ * katalog bersama. Yang TIDAK ikut adalah stok awal dan ambangnya: angka
+ * yang diketik di sini adalah isi rak gudang yang sedang dibuka, bukan isi
+ * rak gudang sebelah. Gudang lain melihat barang yang sama dengan stok nol,
+ * sampai ada yang mengisinya di sana. */
+simpanStokGudang(gudangAktif(), $baruId, $stokAwal, $stokMinimal);
 
 catatAktivitas('create', 'master', $baruId, ['nama' => $nama, 'barcode' => $barcode]);
 

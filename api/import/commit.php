@@ -80,20 +80,22 @@ if ($potong) {
     // Potongan pertama menghapus sisa percobaan sebelumnya pada sesi yang
     // sama, supaya mengulang impor tidak menumpuk baris ganda.
     if (!empty($in['mulai'])) {
-        dbExec('DELETE FROM import_antrian WHERE sesi = ?', [$sesi]);
+        dbExec('DELETE FROM import_antrian WHERE sesi = ? AND ' . sqlGudang(), [$sesi]);
     }
 
     $mulaiUrut = (int)dbValue(
-        'SELECT COALESCE(MAX(urut), -1) + 1 FROM import_antrian WHERE sesi = ?',
+        'SELECT COALESCE(MAX(urut), -1) + 1 FROM import_antrian
+          WHERE sesi = ? AND ' . sqlGudang(),
         [$sesi]
     );
+    $gudangId = gudangAktif();
     $disimpan = 0;
-    dbTransaksi(static function (PDO $pdo) use ($rows, $sesi, $mulaiUrut, &$disimpan) {
+    dbTransaksi(static function (PDO $pdo) use ($rows, $sesi, $mulaiUrut, $gudangId, &$disimpan) {
         $st = $pdo->prepare(
             'INSERT INTO import_antrian
-                (sesi, user_id, urut, barcode, nama, sku, qty, keterangan, no_pesanan,
+                (gudang_id, sesi, user_id, urut, barcode, nama, sku, qty, keterangan, no_pesanan,
                  asli_barcode, asli_sku, asli_nama)
-             VALUES (?,?,?,?,?,?,?,?,?,?,?,?)'
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)'
         );
         foreach ($rows as $i => $r) {
             if (!is_array($r)) {
@@ -101,6 +103,7 @@ if ($potong) {
             }
             $asli = is_array($r['asli'] ?? null) ? $r['asli'] : [];
             $st->execute([
+                $gudangId,
                 $sesi,
                 userId(),
                 $mulaiUrut + $i,
@@ -121,7 +124,10 @@ if ($potong) {
     jsonOk([
         'potong'    => true,
         'diterima'  => $disimpan,
-        'tertampung' => (int)dbValue('SELECT COUNT(*) FROM import_antrian WHERE sesi = ?', [$sesi]),
+        'tertampung' => (int)dbValue(
+            'SELECT COUNT(*) FROM import_antrian WHERE sesi = ? AND ' . sqlGudang(),
+            [$sesi]
+        ),
     ]);
 }
 
@@ -132,7 +138,7 @@ if ($selesai) {
         'SELECT barcode, nama, sku, qty, keterangan, no_pesanan,
                 asli_barcode, asli_sku, asli_nama
            FROM import_antrian
-          WHERE sesi = ? AND user_id <=> ?
+          WHERE sesi = ? AND user_id <=> ? AND ' . sqlGudang() . '
           ORDER BY urut, id',
         [$sesi, userId()]
     );
@@ -172,11 +178,22 @@ $noPicking = ambilStr($header, 'noPicking', 100);
 // --- Cegah impor ganda kecuali admin sudah mengonfirmasi ------------------
 if (!$abaikan) {
     $dup = null;
+    /* Diperiksa per gudang. Penjaga ini ada supaya satu picking list tidak
+     * memotong stok dua kali — dan stok itu milik satu gudang. Berkas yang
+     * sudah diimpor ke AVA belum pernah memotong apa pun di Solo, jadi
+     * memblokirnya di sana berarti menolak impor yang justru benar. */
     if ($fileHash !== '') {
-        $dup = dbOne('SELECT id FROM import_batch WHERE file_hash = ? LIMIT 1', [$fileHash]);
+        $dup = dbOne(
+            'SELECT id FROM import_batch WHERE file_hash = ? AND ' . sqlGudang() . ' LIMIT 1',
+            [$fileHash]
+        );
     }
     if ($dup === null && $noPicking !== '') {
-        $dup = dbOne('SELECT id FROM import_batch WHERE no_picking = ? AND no_picking <> \'\' LIMIT 1', [$noPicking]);
+        $dup = dbOne(
+            'SELECT id FROM import_batch WHERE no_picking = ? AND no_picking <> \'\'
+               AND ' . sqlGudang() . ' LIMIT 1',
+            [$noPicking]
+        );
     }
     if ($dup !== null) {
         jsonError(
@@ -378,17 +395,19 @@ if ($tc !== '') {
     }
 }
 
+$gudangImpor = gudangAktif();
 $hasil = dbTransaksi(static function (PDO $pdo) use (
     $noPicking, $fileName, $fileHash, $tanggalCetak, $header, $bersih, $tanggal,
-    $packingOleh
+    $packingOleh, $gudangImpor
 ) {
     $stBatch = $pdo->prepare(
         'INSERT INTO import_batch
-            (no_picking, nama_file, file_hash, tanggal_cetak, dicetak_oleh,
+            (gudang_id, no_picking, nama_file, file_hash, tanggal_cetak, dicetak_oleh,
              jumlah_pesanan, jumlah_produk, jumlah_baris, user_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     );
     $stBatch->execute([
+        $gudangImpor,
         $noPicking,
         $fileName,
         $fileHash,
@@ -403,23 +422,24 @@ $hasil = dbTransaksi(static function (PDO $pdo) use (
 
     $stRow = $pdo->prepare(
         'INSERT INTO barang_keluar
-            (tanggal, master_id, barcode, nama, jumlah, keterangan, no_pesanan,
+            (gudang_id, tanggal, master_id, barcode, nama, jumlah, keterangan, no_pesanan,
              packing_oleh, batch_id, user_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     );
     // Pertukaran produk dicatat di transaksi yang sama dengan barang
     // keluarnya: kalau salah satunya gagal, keduanya batal, sehingga tidak
     // pernah ada stok terpotong tanpa jejak pertukarannya.
     $stTukar = $pdo->prepare(
         'INSERT INTO pertukaran_barang
-            (tanggal, barcode_lama, nama_lama, sku_lama,
+            (gudang_id, tanggal, barcode_lama, nama_lama, sku_lama,
              master_id_baru, barcode_baru, nama_baru, sku_baru,
              jumlah, no_pesanan, alasan, batch_id, keluar_id, user_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     );
 
     foreach ($bersih as $b) {
         $stRow->execute([
+            $gudangImpor,
             $tanggal,
             $b['master_id'],
             $b['barcode'],
@@ -438,6 +458,7 @@ $hasil = dbTransaksi(static function (PDO $pdo) use (
 
         if ($b['tukar'] !== null) {
             $stTukar->execute([
+                $gudangImpor,
                 $tanggal,
                 $b['tukar']['barcode_lama'],
                 $b['tukar']['nama_lama'],
@@ -463,7 +484,10 @@ $hasil = dbTransaksi(static function (PDO $pdo) use (
 // gagal, potongannya masih ada dan impornya bisa diulang tanpa mengunggah
 // seluruh picking list sekali lagi.
 if ($selesai) {
-    dbExec('DELETE FROM import_antrian WHERE sesi = ? AND user_id <=> ?', [$sesi, userId()]);
+    dbExec(
+        'DELETE FROM import_antrian WHERE sesi = ? AND user_id <=> ? AND ' . sqlGudang(),
+        [$sesi, userId()]
+    );
 }
 
 catatAktivitas('import', 'batch', $hasil, [

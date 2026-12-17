@@ -33,7 +33,7 @@ if ($status !== 'draft' && $status !== 'selesai') {
 }
 $page = ambilHalaman();
 
-$where  = ['s.deleted_at IS NULL'];
+$where  = ['s.deleted_at IS NULL', sqlGudang('s')];
 $params = [];
 if ($q !== '') {
     $where[] = '(s.nama LIKE ? OR s.periode LIKE ? OR s.catatan LIKE ?)';
@@ -71,11 +71,7 @@ $rows = dbAll(
                              LEFT JOIN master_barang m ON m.id = i.master_id
                        WHERE i.sesi_id = s.id AND i.stok_hitung IS NOT NULL
                          AND i.stok_hitung <> (CASE WHEN i.master_id IS NULL THEN i.stok_sistem
-                             ELSE (m.stok_awal
-                                 + COALESCE((SELECT SUM(jumlah) FROM barang_masuk
-                                              WHERE master_id = m.id AND deleted_at IS NULL), 0)
-                                 - COALESCE((SELECT SUM(jumlah) FROM barang_keluar
-                                              WHERE master_id = m.id AND deleted_at IS NULL), 0))
+                             ELSE " . sqlStokAkhirKorelasi('i.master_id') . "
                              END)) AS jml_selisih,
             (SELECT COUNT(*) FROM opname_item i WHERE i.sesi_id = s.id
                               AND i.penyesuaian = ?) AS jml_disesuaikan

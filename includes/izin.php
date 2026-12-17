@@ -131,7 +131,7 @@ function userDb(): ?array
         return $cache;
     }
     $cache = dbOne(
-        'SELECT id, username, nama_lengkap, role, akses, hapus, aktif FROM users WHERE id = ?',
+        'SELECT id, username, nama_lengkap, role, akses, hapus, gudang, aktif FROM users WHERE id = ?',
         [$id]
     );
     return $cache;
@@ -351,6 +351,13 @@ function petaEndpoint(): array
         'pengguna/list.php'       => ['pengguna',   false],
         'pengguna/save.php'       => ['pengguna',   true],
         'pengguna/delete.php'     => ['pengguna',   true, true],
+
+        /* Memilih gudang bukan menu. Akun yang diberi dua gudang harus bisa
+         * berpindah apa pun menu yang boleh dibukanya, jadi menunya null —
+         * sama seperti pencarian barang. Yang menolak adalah gudangSaya(),
+         * bukan daftar menu: akses gudang diatur terpisah dari akses menu. */
+        'gudang/list.php'         => [null,         false],
+        'gudang/pilih.php'        => [null,         false],
 
         // Menu yang dibutuhkan ditentukan dari parameter jenis-nya.
         'export/pdf.php'          => ['@ekspor',    false],

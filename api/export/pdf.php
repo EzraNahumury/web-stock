@@ -105,7 +105,9 @@ switch ($jenis) {
         }
 
         $data = dbAll("
-            SELECT m.sku, m.barcode, m.nama, m.kategori, m.stok_awal, m.stok_minimal,
+            SELECT m.sku, m.barcode, m.nama, m.kategori,
+                   COALESCE(g.stok_awal, 0)    AS stok_awal,
+                   COALESCE(g.stok_minimal, 0) AS stok_minimal,
                    COALESCE(i.total,0) AS masuk, COALESCE(o.total,0) AS keluar,
                    $akhir AS akhir, $ekspr AS status
               FROM master_barang m " . sqlJoinAgregat() . '
@@ -284,7 +286,7 @@ switch ($jenis) {
     /* ------------------------------------------------------------------ */
     case 'pertukaran':
         // Sama dengan layarnya: yang barang keluarnya sudah dihapus tidak ikut.
-        $where  = ['t.deleted_at IS NULL'];
+        $where  = ['t.deleted_at IS NULL', sqlGudang('t')];
         $params = [];
         if ($q !== '') {
             $where[] = '(t.barcode_lama LIKE ? OR t.nama_lama LIKE ? OR t.barcode_baru LIKE ?
@@ -349,15 +351,18 @@ switch ($jenis) {
 
     /* ------------------------------------------------------------------ */
     case 'master':
-        $where  = ['deleted_at IS NULL'];
+        $where  = ['m.deleted_at IS NULL'];
         $params = [];
         if ($q !== '') {
-            $where[] = '(nama LIKE ? OR sku LIKE ? OR barcode LIKE ?)';
+            $where[] = '(m.nama LIKE ? OR m.sku LIKE ? OR m.barcode LIKE ?)';
             $pola = polaLike($q);
             array_push($params, $pola, $pola, $pola);
         }
-        $data = dbAll('SELECT sku, barcode, nama, stok_awal, stok_minimal, kategori, barcode_asli
-                         FROM master_barang WHERE ' . implode(' AND ', $where) . ' ORDER BY nama', $params);
+        $data = dbAll('SELECT m.sku, m.barcode, m.nama, m.kategori, m.barcode_asli,
+                              COALESCE(g.stok_awal, 0)    AS stok_awal,
+                              COALESCE(g.stok_minimal, 0) AS stok_minimal
+                         FROM master_barang m' . sqlJoinStokGudang()
+                      . ' WHERE ' . implode(' AND ', $where) . ' ORDER BY m.nama', $params);
 
         $pdf = new PdfTabel('lanskap');
         $pdf->siapkan('Master Barang', [
@@ -393,7 +398,7 @@ switch ($jenis) {
         $userId  = ambilInt($_GET, 'user', 0);
 
         // Sama seperti di layarnya: yang sudah disingkirkan tidak ikut tercetak.
-        $where  = ['a.deleted_at IS NULL'];
+        $where  = ['a.deleted_at IS NULL', sqlGudang('a')];
         $params = [];
         if ($q !== '') {
             $where[] = '(a.detail LIKE ? OR u.nama_lengkap LIKE ? OR u.username LIKE ?
@@ -475,7 +480,7 @@ switch ($jenis) {
     case 'retur':
         $status = ambilStr($_GET, 'status', 30);
 
-        $where  = ['r.deleted_at IS NULL'];
+        $where  = ['r.deleted_at IS NULL', sqlGudang('r')];
         $params = [];
         if ($q !== '') {
             $where[] = '(r.nama LIKE ? OR r.barcode LIKE ? OR r.sku LIKE ?
@@ -601,7 +606,7 @@ switch ($jenis) {
     case 'deadstok':
         require_once __DIR__ . '/../../includes/deadstok.php';
 
-        $where  = ['d.deleted_at IS NULL'];
+        $where  = ['d.deleted_at IS NULL', sqlGudang('d')];
         $params = [];
 
         if ($dari !== '' && ambilTanggal(['d' => $dari], 'd') !== null) {
@@ -715,7 +720,7 @@ switch ($jenis) {
     case 'opname':
         $sesiId = ambilInt($_GET, 'id', 0);
         $sesi   = $sesiId > 0
-            ? dbOne('SELECT * FROM opname_sesi WHERE id = ? AND deleted_at IS NULL', [$sesiId])
+            ? dbOne('SELECT * FROM opname_sesi WHERE id = ? AND deleted_at IS NULL AND ' . sqlGudang(), [$sesiId])
             : null;
         if ($sesi === null) {
             http_response_code(404);

@@ -82,7 +82,7 @@ if ($master !== null) {
 
 $lama = null;
 if ($id > 0) {
-    $lama = dbOne('SELECT * FROM deadstok WHERE id = ? AND deleted_at IS NULL', [$id]);
+    $lama = dbOne('SELECT * FROM deadstok WHERE id = ? AND deleted_at IS NULL AND ' . sqlGudang(), [$id]);
     if ($lama === null) {
         jsonError('Catatan deadstok tidak ditemukan.', 404);
     }
@@ -172,13 +172,15 @@ if ($id > 0) {
 }
 
 /* --- Tambah -------------------------------------------------------------- */
-$baruId = dbTransaksi(static function (PDO $pdo) use ($bersih) {
+$gudangId = gudangAktif();
+$baruId = dbTransaksi(static function (PDO $pdo) use ($bersih, $gudangId) {
     $st = $pdo->prepare(
         'INSERT INTO deadstok
-            (tanggal, master_id, barcode, sku, nama, jumlah, kategori, keterangan, status, user_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            (gudang_id, tanggal, master_id, barcode, sku, nama, jumlah, kategori, keterangan, status, user_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     );
     $st->execute([
+        $gudangId,
         $bersih['tanggal'], $bersih['master_id'], $bersih['barcode'], $bersih['sku'],
         $bersih['nama'], $bersih['jumlah'], $bersih['kategori'], $bersih['keterangan'],
         $bersih['status'], userId(),

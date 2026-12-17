@@ -60,6 +60,7 @@ UJI_BASE=http://127.0.0.1:8100 node tools/http/uji_tersusul.cjs
 | `uji_opname_hidup.cjs` | Laporan opname hidup selama berjalan (barang masuk ikut ter-update) dan diam sesudah ditandai selesai |
 | `uji_cari_beku.cjs` | Cari barang masuk/keluar lewat nama & SKU katalog, PDF ikut pencarian, dan laporan opname yang ditutup angkanya beku |
 | `uji_izin_hapus.cjs` | Hak hapus per menu: tidak bocor antar menu, ikut tercabut bersama akses menunya, mati untuk peran "hanya baca", dan jejak penghapusan log yang tidak bisa dihapus operator |
+| `uji_gudang.cjs` | Dua gudang dalam satu aplikasi: transaksi, stok, ambang minimal, opname, dan log tidak bocor antar gudang; baris gudang lain tidak bisa disentuh lewat tebak-id; hak gudang per akun; dan katalog yang memang tetap bersama |
 
 ## Aturan menulis suite di sini
 
@@ -85,6 +86,19 @@ UJI_BASE=http://127.0.0.1:8100 node tools/http/uji_tersusul.cjs
    ikut menulis baris baru ke tabel yang sama. Penghapusan log mencatat jejak
    penghapusannya sendiri, jadi jumlahnya memang naik; yang harus dibuktikan
    adalah baris tertentu tetap hidup.
-4. **Periksa basis datanya, bukan hanya jawaban HTTP-nya.** Seluruh bug stok
+6. **Jangan menuntut nol pada tabel yang dipakai bersama suite lain.**
+   Ambil hitungan awalnya, lalu tegaskan selisihnya. `uji_gudang.cjs` sempat
+   menuntut "nol koreksi opname di gudang 1" dan gagal — bukan karena ada yang
+   bocor, melainkan karena suite opname yang berjalan lebih dulu di baterai
+   yang sama memang sah meninggalkan koreksi bertanggal hari ini di sana.
+7. **Kalau sebuah kolom pensiun, ganti namanya — jangan dibiarkan.** Saat
+   `stok_awal` dan `stok_minimal` pindah dari `master_barang` ke
+   `gudang_barang`, kolom lamanya diubah menjadi `*_arsip` (migrasi 040).
+   Kalau dibiarkan, setiap query yang luput diperbarui akan membaca angka
+   gudang lama tanpa melempar galat apa pun dan menyajikannya sebagai milik
+   gudang baru. Dengan namanya diubah, yang terlewat gagal seketika dengan
+   `Unknown column` — termasuk di suite ini, yang ikut ketahuan memakai rumus
+   lama di tujuh berkas.
+8. **Periksa basis datanya, bukan hanya jawaban HTTP-nya.** Seluruh bug stok
    yang pernah lolos di proyek ini lolos karena jawabannya 200 dan terlihat
    benar.

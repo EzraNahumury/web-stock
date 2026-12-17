@@ -78,9 +78,9 @@ const TANDA = 'UJIHDP';
   const masterB = Number(nilai('SELECT master_id FROM opname_item WHERE id = ' + idB));
   const barcodeB = nilai('SELECT barcode FROM opname_item WHERE id = ' + idB);
 
-  const stokB = () => Number(nilai("SELECT m.stok_awal"
-    + " + COALESCE((SELECT SUM(jumlah) FROM barang_masuk WHERE master_id = m.id AND deleted_at IS NULL),0)"
-    + " - COALESCE((SELECT SUM(jumlah) FROM barang_keluar WHERE master_id = m.id AND deleted_at IS NULL),0)"
+  const stokB = () => Number(nilai("SELECT COALESCE((SELECT gb.stok_awal FROM gudang_barang gb WHERE gb.master_id = m.id AND gb.gudang_id = 1), 0)"
+    + " + COALESCE((SELECT SUM(jumlah) FROM barang_masuk WHERE master_id = m.id AND deleted_at IS NULL AND gudang_id = 1),0)"
+    + " - COALESCE((SELECT SUM(jumlah) FROM barang_keluar WHERE master_id = m.id AND deleted_at IS NULL AND gudang_id = 1),0)"
     + " FROM master_barang m WHERE m.id = " + masterB));
   const baris = async () => (await get(S, 'opname/detail.php?id=' + sesiId
     + '&q=' + encodeURIComponent(barcodeB))).body.rows[0];

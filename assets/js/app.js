@@ -435,6 +435,51 @@ function peranSaya(){
 }
 function sayaAdmin(){ return peranSaya() === "admin"; }
 
+/* --- Gudang aktif --------------------------------------------------
+ * Gudang mana yang sedang dibuka disimpan di SESI, bukan di layar. Yang
+ * ada di sini hanya salinan untuk ditampilkan; seluruh penyaringan terjadi
+ * di server (includes/gudang.php). Layar tidak pernah mengirimkan nomor
+ * gudang bersama permintaannya — kalau iya, satu permintaan yang lupa
+ * membawanya akan dilayani dengan gudang bawaan, dan jawabannya tetap
+ * tampak wajar.
+ * ------------------------------------------------------------------ */
+function gudangSaya(){
+  const g = window.APP_USER && window.APP_USER.gudang;
+  return g && g.id ? g : { id: 1, kode: "", nama: "Gudang" };
+}
+
+/**
+ * Pindah gudang, lalu MUAT ULANG seluruh halaman.
+ *
+ * Bukan render ulang panel yang sedang terbuka. Aplikasi ini menyimpan
+ * cukup banyak keadaan di luar panel — hasil impor PDF yang belum disimpan,
+ * penyaring tiap layar, daftar yang sudah terambil — dan satu sisa dari
+ * gudang sebelumnya yang lolos ke layar gudang baru adalah persis jenis
+ * kekeliruan yang pemisahan ini dibuat untuk mencegah. Muat ulang penuh
+ * membuang semuanya sekaligus, dan harganya satu detik.
+ */
+async function gantiGudang(id){
+  const pilih = $("pilihGudang");
+  const tujuan = Number(id);
+  if (!tujuan || tujuan === gudangSaya().id) return;
+
+  if (pilih) pilih.disabled = true;
+  try{
+    setSaveStatus("saving");
+    await API.post("gudang/pilih.php", { gudang_id: tujuan });
+    location.reload();
+  }catch(e){
+    if (pilih){
+      pilih.disabled = false;
+      // Kembalikan pilihannya: gudangnya TIDAK jadi berpindah, dan kotak
+      // yang tetap menunjuk gudang tujuan akan berbohong soal isi layar.
+      pilih.value = String(gudangSaya().id);
+    }
+    setSaveStatus("err");
+    toast(e.message || "Gagal pindah gudang.", "err");
+  }
+}
+
 /** Daftar menu yang boleh dibuka akun ini, dikirim server saat halaman dimuat. */
 function aksesSaya(){
   const a = window.APP_USER && window.APP_USER.akses;
@@ -5839,6 +5884,10 @@ let menuOptions = {};
 let menuGrupMenu = {};
 let menuBawaan  = [];
 let peranOptions = { operator:"Operator", admin:"Admin" };
+// Gudang yang ada, untuk menggambar kotak hak gudang. Datang dari server
+// supaya layar tidak pernah menawarkan gudang yang tidak dikenal
+// includes/gudang.php.
+let gudangOpsi = [];
 
 function renderPengguna(){
   if(!sayaAdmin()){
@@ -5888,6 +5937,21 @@ function renderPengguna(){
       + '<div class="akses-daftar" id="pHapusDaftar"></div>'
       + '<div class="akses-kaki" id="pHapusKaki"></div>'
     + '</div>'
+    /* Kotak ketiga: gudang. Sengaja terpisah lagi, dan bukan baris di dalam
+     * kotak menu, karena pertanyaannya memang berbeda — "boleh membuka menu
+     * Barang keluar" dan "boleh melihat barang keluar gudang Solo" tidak
+     * saling menyiratkan. Digabung, keduanya mudah tercentang sekaligus
+     * tanpa disadari, dan yang tercentang tanpa disadari di sini adalah
+     * seluruh isi sebuah gudang. */
+    + (gudangOpsi.length > 1
+        ? '<div id="pGudangKotak" class="akses-kotak">'
+          + '<div class="akses-kepala">'
+            + '<span class="field-label" style="margin:0">Gudang yang boleh dibuka</span>'
+          + '</div>'
+          + '<div class="akses-daftar" id="pGudangDaftar"></div>'
+          + '<div class="akses-kaki" id="pGudangKaki"></div>'
+        + '</div>'
+        : '')
     + '<div style="display:flex; gap:8px;">'
       + '<button type="submit" class="btn" id="pSubmit">' + svgIcon("plus") + 'Tambah akun</button>'
       + '<button type="button" class="btn ghost" id="pBatal" style="display:none" onclick="batalEditPengguna()">'
@@ -5912,6 +5976,7 @@ async function refreshPengguna(){
   if(d.menu_grup)     menuGrupMenu = d.menu_grup;
   if(d.menu_bawaan)   menuBawaan   = d.menu_bawaan;
   if(d.peran_options) peranOptions = d.peran_options;
+  if(d.gudang_opsi)   gudangOpsi   = d.gudang_opsi;
   isiPilihanPengguna();
 
   const baris = d.rows.map(u => {
@@ -5926,6 +5991,14 @@ async function refreshPengguna(){
         + '<div class="item-sub">' + esc(u.username) + '</div></td>'
       + '<td>' + lencanaPeran(u.role) + '</td>'
       + '<td>' + ringkasAkses(u) + '</td>'
+      /* Gudang disebut di kolomnya sendiri, bukan diselipkan ke ringkasan
+       * akses. Keduanya pembatas yang berbeda, dan yang membaca tabel ini
+       * biasanya sedang memeriksa salah satunya, bukan dua-duanya. */
+      + '<td style="font-size:11.5px">' + esc(u.gudang_label || '-')
+        + (u.role !== "admin" && (u.gudang || []).length === 0
+            ? '<div class="item-sub" style="font-family:Inter">bawaan</div>'
+            : '')
+        + '</td>'
       + '<td>' + (u.aktif
           ? '<span class="badge aman">' + svgIcon("check") + 'Aktif</span>'
           : '<span class="badge belum_diatur">Nonaktif</span>') + '</td>'
@@ -5946,7 +6019,8 @@ async function refreshPengguna(){
         + 'tidak ada lagi yang bisa mengelola aplikasi. Sebaiknya angkat satu admin cadangan.</div>'
       : '')
     + '<div class="table-card"><table style="min-width:860px"><thead><tr>'
-    + ["Pengguna","Peran","Akses menu","Status","Terakhir masuk",""].map(h=>'<th>'+esc(h)+'</th>').join("")
+    + ["Pengguna","Peran","Akses menu","Gudang","Status","Terakhir masuk",""]
+        .map(h=>'<th>'+esc(h)+'</th>').join("")
     + '</tr></thead><tbody>' + baris + '</tbody></table>'
     + '<div class="pagination"><span>' + fmtNum(d.total) + ' akun · ' + fmtNum(d.admin_aktif) + ' admin aktif</span></div>'
     + '</div>';
@@ -5961,22 +6035,31 @@ function isiPilihanPengguna(){
     selRole.value = "operator";
   }
 
+  /* Pengelompokan dihitung SEKALI di lingkup fungsi, bukan di dalam blok
+   * if di bawah.
+   *
+   * Sebelumnya perGrup dan grupAda dideklarasikan dengan const di dalam
+   * blok itu, lalu dipakai lagi oleh daftar hak hapus di luarnya. Karena
+   * const terikat pada bloknya, pemakaian kedua melempar "grupAda is not
+   * defined" — dan karena lemparan itu terjadi sebelum onPeranBerubah(),
+   * kotak hak hapus TIDAK PERNAH tergambar sama sekali di browser. Uji
+   * layar waktu itu belum memanggil fungsi ini, jadi tidak ada yang
+   * menangkapnya. Sekarang ada (lihat tools/uji_layar.js). */
+  const urut = ["Operasional", "Master", "Sistem"];
+  const perGrup = {};
+  Object.keys(menuOptions).forEach(id => {
+    const g = menuGrupMenu[id] || "Lainnya";
+    (perGrup[g] = perGrup[g] || []).push(id);
+  });
+  const grupAda = urut.filter(g => perGrup[g])
+    .concat(Object.keys(perGrup).filter(g => urut.indexOf(g) === -1));
+
   const daftar = $("pAksesDaftar");
   if(daftar && !daftar.children.length){
     // Dikelompokkan sama dengan sidebar. Sebelumnya daftarnya rata tanpa
     // kelompok, sehingga "Barang" terbaca seolah mewakili seluruh menu
     // Master — padahal Kategori dan kedua Keterangan adalah menu tersendiri
     // yang hanya tinggal di grup yang sama.
-    const urut = ["Operasional", "Master", "Sistem"];
-    const perGrup = {};
-    Object.keys(menuOptions).forEach(id => {
-      const g = menuGrupMenu[id] || "Lainnya";
-      (perGrup[g] = perGrup[g] || []).push(id);
-    });
-
-    const grupAda = urut.filter(g => perGrup[g])
-      .concat(Object.keys(perGrup).filter(g => urut.indexOf(g) === -1));
-
     daftar.innerHTML = grupAda.map(g =>
       '<div class="akses-grup">'
       + '<div class="akses-grup-judul">' + esc(g)
@@ -6007,7 +6090,65 @@ function isiPilihanPengguna(){
       + '</div></div>'
     ).join("");
   }
+  const daftarGd = $("pGudangDaftar");
+  if(daftarGd){
+    daftarGd.innerHTML = '<div class="akses-grup"><div class="akses-grup-isi">'
+      + gudangOpsi.map(g =>
+          '<label class="akses-item"><input type="checkbox" value="' + Number(g.id) + '"'
+          + ' onchange="onGudangBerubah()"> ' + esc(g.nama) + '</label>'
+        ).join("")
+      + '</div></div>';
+  }
+
   onPeranBerubah();
+}
+
+/**
+ * Keterangan di bawah kotak gudang.
+ *
+ * Yang paling perlu terbaca di sini adalah keadaan KOSONG: tidak dicentang
+ * apa pun bukan berarti "semua gudang", melainkan gudang bawaan saja. Tanpa
+ * kalimat itu, admin wajar mengira kotak kosong sama dengan tanpa batas —
+ * dan yang tanpa batas di sini adalah seluruh isi gudang lain.
+ */
+function onGudangBerubah(){
+  const kaki = $("pGudangKaki");
+  if(!kaki) return;
+  const role = $("pRole") ? $("pRole").value : "operator";
+
+  if(role === "admin"){
+    kaki.textContent = "Admin selalu bisa membuka seluruh gudang.";
+    return;
+  }
+
+  const dipilih = gudangTerpilih();
+  const nama = (id) => {
+    const g = gudangOpsi.find(x => Number(x.id) === Number(id));
+    return g ? g.nama : ("Gudang " + id);
+  };
+  const bawaan = gudangOpsi.length ? nama(gudangOpsi[0].id) : "gudang pertama";
+
+  kaki.textContent = dipilih.length
+    ? "Bisa membuka: " + dipilih.map(nama).join(", ")
+      + ". Gudang lain tidak terlihat sama sekali, termasuk stok dan log aktivitasnya."
+    : "Tidak ada yang dicentang \u2014 akun ini hanya mendapat " + bawaan
+      + ", sama seperti sebelumnya. Kosong BUKAN berarti semua gudang.";
+}
+
+function gudangTerpilih(){
+  const d = $("pGudangDaftar");
+  if(!d) return [];
+  return Array.from(d.querySelectorAll("input:checked")).map(i => Number(i.value));
+}
+
+function setGudangTerpilih(daftarId){
+  const d = $("pGudangDaftar");
+  if(!d) return;
+  const pilih = (Array.isArray(daftarId) ? daftarId : []).map(Number);
+  d.querySelectorAll("input").forEach(i => {
+    i.checked = pilih.indexOf(Number(i.value)) !== -1;
+  });
+  onGudangBerubah();
 }
 
 function lencanaPeran(role){
@@ -6068,6 +6209,20 @@ function onPeranBerubah(){
    * mana saja karena perannya, dan "hanya baca" tidak menghapus di mana pun
    * — dua-duanya dimatikan supaya centangnya tidak terlihat seolah
    * berpengaruh. */
+  /* Admin membuka seluruh gudang karena perannya, jadi centangnya dimatikan
+   * — bukan disembunyikan, supaya terbaca bahwa haknya memang ada dan bukan
+   * sedang kosong. Peran "hanya baca" tetap bisa dibatasi gudangnya: ia
+   * tidak mengubah apa pun, tapi tetap MELIHAT, dan melihat isi gudang lain
+   * justru yang dilarang di sini. */
+  const kotakG  = $("pGudangKotak");
+  const daftarG = $("pGudangDaftar");
+  if(kotakG && daftarG){
+    const adminGd = role === "admin";
+    kotakG.classList.toggle("mati", adminGd);
+    daftarG.querySelectorAll("input").forEach(i => { i.disabled = adminGd; });
+  }
+  onGudangBerubah();
+
   const kotakH  = $("pHapusKotak");
   const daftarH = $("pHapusDaftar");
   if(kotakH && daftarH){
@@ -6207,6 +6362,7 @@ function editPengguna(id){
   $("pAktif").value = String(u.aktif);
   setAksesTerpilih(u.akses || []);
   setHapusTerpilih(u.hapus || []);
+  setGudangTerpilih(u.gudang || []);
   onPeranBerubah();
   $("pSandi").value = "";
   $("pSandi").placeholder = "Biarkan kosong untuk mempertahankan password";
@@ -6225,6 +6381,7 @@ function resetFormPengguna(){
   if($("pAktif")) $("pAktif").value = "1";
   setAksesTerpilih([]);
   setHapusTerpilih([]);
+  setGudangTerpilih([]);
   onPeranBerubah();
   if($("pSandi")) $("pSandi").placeholder = "Minimal 8 karakter";
   if($("pSandiCatatan")) $("pSandiCatatan").style.display = "none";
@@ -6242,7 +6399,8 @@ async function submitPengguna(e){
     aktif:        $("pAktif").value === "1",
     password:     $("pSandi").value,
     akses:        aksesTerpilih(),
-    hapus:        hapusTerpilih()
+    hapus:        hapusTerpilih(),
+    gudang:       gudangTerpilih()
   };
   if(!body.username || !body.nama_lengkap){
     toast("Username dan nama lengkap wajib diisi.", "err"); return;

@@ -57,9 +57,12 @@ $bolehEntitasAktivitas = adalahAdmin();
 /* ----------------------------- Satu baris ----------------------------- */
 
 if ($id > 0) {
+    /* Penyaring gudang di sini menjaga, bukan merapikan: id datang dari
+      * permintaan, dan tanpa syarat ini sebuah akun bisa menghapus jejak
+      * gudang yang tidak boleh dibukanya hanya dengan menebak nomornya. */
     $baris = dbOne(
         'SELECT id, aksi, entitas, created_at FROM activity_log
-          WHERE id = ? AND deleted_at IS NULL',
+          WHERE id = ? AND deleted_at IS NULL AND ' . sqlGudang(),
         [$id]
     );
     if ($baris === null) {
@@ -69,7 +72,7 @@ if ($id > 0) {
         jsonError('Catatan penghapusan log hanya bisa dihapus admin.', 403);
     }
 
-    dbExec('UPDATE activity_log SET deleted_at = NOW() WHERE id = ?', [$id]);
+    dbExec('UPDATE activity_log SET deleted_at = NOW() WHERE id = ? AND ' . sqlGudang(), [$id]);
     catatAktivitas('delete', 'aktivitas', $id, [
         'jumlah' => 1,
         'aksi_dihapus'    => (string)$baris['aksi'],
@@ -99,7 +102,8 @@ if ($dari > $sampai) {
 /* created_at bertipe DATETIME, jadi dibandingkan sebagai tanggal — bukan
  * BETWEEN pada nilai mentahnya, yang akan memotong hari terakhir di jam
  * 00.00 dan diam-diam melewatkan hampir seluruh isinya. */
-$where  = 'WHERE deleted_at IS NULL AND DATE(created_at) BETWEEN ? AND ?';
+$where  = 'WHERE deleted_at IS NULL AND ' . sqlGudang()
+        . ' AND DATE(created_at) BETWEEN ? AND ?';
 $params = [$dari, $sampai];
 
 if (!$bolehEntitasAktivitas) {

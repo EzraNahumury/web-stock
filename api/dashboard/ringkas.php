@@ -24,17 +24,20 @@ if (!in_array($hari, [7, 30, 90], true)) {
 }
 
 $akhir = sqlStokAkhir();
+// Ambang minimal milik gudang yang sedang dibuka, bukan milik katalog:
+// katalog dipakai bersama, ambangnya tidak.
+$minim = sqlStokMinimal();
 
 /* --- 1. Sebaran status ---------------------------------------------------
  * Empat keadaan yang saling lepas. Dipakai batang bertumpuk, bukan donat:
  * satu bagian menguasai ~75%, dan donat membuat tiga sisanya tak terbaca. */
 $status = dbOne("
     SELECT
-      COALESCE(SUM(CASE WHEN m.stok_minimal > 0 AND $akhir <= m.stok_minimal THEN 1 ELSE 0 END), 0) AS kritis,
-      COALESCE(SUM(CASE WHEN m.stok_minimal > 0 AND $akhir >  m.stok_minimal
-                        AND $akhir <= m.stok_minimal * " . AMBANG_RENDAH . " THEN 1 ELSE 0 END), 0) AS rendah,
-      COALESCE(SUM(CASE WHEN m.stok_minimal > 0 AND $akhir >  m.stok_minimal * " . AMBANG_RENDAH . " THEN 1 ELSE 0 END), 0) AS aman,
-      COALESCE(SUM(CASE WHEN m.stok_minimal = 0 THEN 1 ELSE 0 END), 0) AS belum_diatur
+      COALESCE(SUM(CASE WHEN $minim > 0 AND $akhir <= $minim THEN 1 ELSE 0 END), 0) AS kritis,
+      COALESCE(SUM(CASE WHEN $minim > 0 AND $akhir >  $minim
+                        AND $akhir <= $minim * " . AMBANG_RENDAH . " THEN 1 ELSE 0 END), 0) AS rendah,
+      COALESCE(SUM(CASE WHEN $minim > 0 AND $akhir >  $minim * " . AMBANG_RENDAH . " THEN 1 ELSE 0 END), 0) AS aman,
+      COALESCE(SUM(CASE WHEN $minim = 0 THEN 1 ELSE 0 END), 0) AS belum_diatur
     FROM master_barang m " . sqlJoinAgregat() . "
     WHERE m.deleted_at IS NULL AND m.aktif = 1");
 
@@ -46,7 +49,7 @@ $kategori = dbAll("
     SELECT m.kategori,
            COUNT(*)                  AS sku,
            COALESCE(SUM($akhir), 0)  AS unit,
-           COALESCE(SUM(CASE WHEN m.stok_minimal > 0 AND $akhir <= m.stok_minimal THEN 1 ELSE 0 END), 0) AS kritis
+           COALESCE(SUM(CASE WHEN $minim > 0 AND $akhir <= $minim THEN 1 ELSE 0 END), 0) AS kritis
       FROM master_barang m " . sqlJoinAgregat() . "
      WHERE m.deleted_at IS NULL AND m.aktif = 1 AND m.kategori <> ''
      GROUP BY m.kategori
@@ -106,12 +109,13 @@ foreach ($pergerakan as $p) {
  * Diurutkan menurut kekurangan terhadap ambang, bukan stok terendah:
  * barang dengan stok 0 dan ambang 5 tidak semendesak stok 100 ambang 3.000. */
 $perluOrder = dbAll("
-    SELECT m.id, m.nama, m.sku, m.barcode, m.kategori, m.stok_minimal,
+    SELECT m.id, m.nama, m.sku, m.barcode, m.kategori,
+           $minim                       AS stok_minimal,
            $akhir                       AS stok_akhir,
-           m.stok_minimal - ($akhir)    AS kurang
+           $minim - ($akhir)    AS kurang
       FROM master_barang m " . sqlJoinAgregat() . "
      WHERE m.deleted_at IS NULL AND m.aktif = 1
-       AND m.stok_minimal > 0 AND $akhir <= m.stok_minimal
+       AND $minim > 0 AND $akhir <= $minim
      ORDER BY kurang DESC
      LIMIT 6");
 foreach ($perluOrder as &$p) {

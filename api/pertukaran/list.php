@@ -26,7 +26,7 @@ $page   = ambilHalaman();
 
 // Pertukaran yang barang keluarnya sudah dihapus ikut disembunyikan — kalau
 // tidak, layar menyebutkan perpindahan stok yang sudah tidak ada lagi.
-$where  = ['t.deleted_at IS NULL'];
+$where  = ['t.deleted_at IS NULL', sqlGudang('t')];
 $params = [];
 
 if ($q !== '') {

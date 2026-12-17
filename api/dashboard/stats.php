@@ -25,6 +25,10 @@ $status   = ambilStr($_GET, 'status', 20);
 $page     = ambilHalaman();
 
 $akhir  = sqlStokAkhir();
+// Stok awal dan ambang minimal milik gudang yang sedang dibuka. Katalog
+// dipakai bersama dua gudang; isi raknya tidak.
+$awal   = sqlStokAwal();
+$minim  = sqlStokMinimal();
 $statusExpr = sqlStatusStok($akhir);
 
 $where  = ['m.deleted_at IS NULL', 'm.aktif = 1'];
@@ -93,10 +97,10 @@ $ringkasan = dbOne("
     SELECT
       COUNT(*)                                                        AS total_sku,
       COALESCE(SUM($akhir), 0)                                        AS total_stok,
-      COALESCE(SUM(CASE WHEN m.stok_minimal > 0 AND $akhir <= m.stok_minimal THEN 1 ELSE 0 END), 0) AS kritis,
-      COALESCE(SUM(CASE WHEN m.stok_minimal > 0 AND $akhir >  m.stok_minimal
-                        AND $akhir <= m.stok_minimal * " . AMBANG_RENDAH . " THEN 1 ELSE 0 END), 0) AS rendah,
-      COALESCE(SUM(CASE WHEN m.stok_minimal = 0 THEN 1 ELSE 0 END), 0) AS belum_diatur,
+      COALESCE(SUM(CASE WHEN $minim > 0 AND $akhir <= $minim THEN 1 ELSE 0 END), 0) AS kritis,
+      COALESCE(SUM(CASE WHEN $minim > 0 AND $akhir >  $minim
+                        AND $akhir <= $minim * " . AMBANG_RENDAH . " THEN 1 ELSE 0 END), 0) AS rendah,
+      COALESCE(SUM(CASE WHEN $minim = 0 THEN 1 ELSE 0 END), 0) AS belum_diatur,
       COUNT(DISTINCT NULLIF(m.kategori, ''))                          AS jml_kategori$kolomSaring
     $sqlDasar", $params);
 
@@ -118,7 +122,9 @@ $offset = ($meta['page'] - 1) * PAGE_SIZE;
 // --- Ambil baris halaman ini ----------------------------------------------
 $rows = dbAll("
     SELECT m.id, m.sku, m.barcode, m.nama, m.kategori,
-           m.stok_awal, m.stok_minimal, m.barcode_asli,
+           $awal  AS stok_awal,
+           $minim AS stok_minimal,
+           m.barcode_asli,
            COALESCE(i.total, 0) AS masuk_total,
            COALESCE(o.total, 0) AS keluar_total,
            $akhir                AS stok_akhir,

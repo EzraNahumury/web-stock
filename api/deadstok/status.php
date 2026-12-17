@@ -73,7 +73,7 @@ if (count($ids) > 200) {
 
 $tanda = implode(',', array_fill(0, count($ids), '?'));
 $baris = dbAll(
-    "SELECT * FROM deadstok WHERE deleted_at IS NULL AND id IN ($tanda) ORDER BY id",
+    "SELECT * FROM deadstok WHERE deleted_at IS NULL AND " . sqlGudang() . " AND id IN ($tanda) ORDER BY id",
     $ids
 );
 if (!$baris) {

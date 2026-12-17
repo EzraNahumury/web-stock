@@ -91,7 +91,7 @@ if (count($ids) > 500) {
 
 $tanda = implode(',', array_fill(0, count($ids), '?'));
 $ada = (int)dbValue(
-    "SELECT COUNT(*) FROM retur WHERE deleted_at IS NULL AND id IN ($tanda)",
+    "SELECT COUNT(*) FROM retur WHERE deleted_at IS NULL AND " . sqlGudang() . " AND id IN ($tanda)",
     $ids
 );
 if ($ada === 0) {
@@ -105,7 +105,8 @@ dbTransaksi(static function (PDO $pdo) use ($ids, $nilai, $adaKeputusan, $tanda,
             SET accurate      = ?,
                 accurate_at   = " . ($adaKeputusan ? 'NOW()' : 'NULL') . ",
                 accurate_user = ?
-          WHERE deleted_at IS NULL AND id IN ($tanda) AND accurate <> ?"
+          WHERE deleted_at IS NULL AND " . sqlGudang() . "
+            AND id IN ($tanda) AND accurate <> ?"
     );
     $st->execute(array_merge(
         [$nilai, $adaKeputusan ? userId() : null],

@@ -29,10 +29,13 @@ if ($id <= 0) {
     jsonError('ID sesi tidak valid.');
 }
 
+/* Sesi gudang lain tidak boleh terbuka lewat tebak-id. Daftar sesi memang
+ * sudah disaring, tapi nomornya dikirim dari permintaan — dan isi sesi
+ * memuat seluruh hitungan fisik rak gudang itu. */
 $sesi = dbOne(
     'SELECT s.*, u.nama_lengkap AS oleh
        FROM opname_sesi s LEFT JOIN users u ON u.id = s.user_id
-      WHERE s.id = ? AND s.deleted_at IS NULL',
+      WHERE s.id = ? AND s.deleted_at IS NULL AND ' . sqlGudang('s'),
     [$id]
 );
 if ($sesi === null) {
@@ -97,11 +100,7 @@ $offset = ($meta['page'] - 1) * PAGE_SIZE;
 $sqlStokHidup = $bekuSesi
     ? 'i.stok_sistem'
     : ('CASE WHEN i.master_id IS NULL THEN i.stok_sistem ELSE '
-        . '(m.stok_awal'
-        . '  + COALESCE((SELECT SUM(jumlah) FROM barang_masuk'
-        . '              WHERE master_id = m.id AND deleted_at IS NULL), 0)'
-        . '  - COALESCE((SELECT SUM(jumlah) FROM barang_keluar'
-        . '              WHERE master_id = m.id AND deleted_at IS NULL), 0))'
+        . sqlStokAkhirKorelasi('i.master_id')
         . ' END');
 
 $rows = dbAll(

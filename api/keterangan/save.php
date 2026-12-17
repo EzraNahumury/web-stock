@@ -135,7 +135,7 @@ if ($id > 0) {
         $disusul = 0;
         if ($stokBerubah) {
             $retur = $pdo->prepare(
-                'SELECT id, tanggal, master_id, barcode, nama, jumlah, status, masuk_id
+                'SELECT id, gudang_id, tanggal, master_id, barcode, nama, jumlah, status, masuk_id
                    FROM retur WHERE status = ? AND deleted_at IS NULL'
             );
             $retur->execute([$nama]);

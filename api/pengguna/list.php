@@ -17,12 +17,17 @@ wajibMetode('GET');
 wajibAdminApi();
 
 $rows = dbAll('
-    SELECT id, username, nama_lengkap, role, akses, hapus, aktif, last_login_at, created_at
+    SELECT id, username, nama_lengkap, role, akses, hapus, gudang, aktif, last_login_at, created_at
       FROM users
      ORDER BY role, username');
 
-$saya    = userId();
-$menuSah = array_keys(menuIzin());
+$saya      = userId();
+$menuSah   = array_keys(menuIzin());
+$gudangAda = idGudangAda();
+$gudangNama = [];
+foreach (daftarGudang() as $g) {
+    $gudangNama[(int)$g['id']] = (string)$g['nama'];
+}
 
 foreach ($rows as &$r) {
     $r['id']       = (int)$r['id'];
@@ -63,6 +68,30 @@ foreach ($rows as &$r) {
         );
     }
 
+    /* Hak gudang. Bentuknya sama dengan hak hapus: daftar mentah untuk
+     * mengisi form, daftar efektif untuk tabel. Bawaannya GUDANG_BAWAAN
+     * saja, bukan seluruhnya — sama persis dengan gudangSaya() di
+     * includes/gudang.php, supaya yang tertulis di layar adalah yang
+     * benar-benar ditegakkan server. */
+    $gd = (!isset($r['gudang']) || $r['gudang'] === null || $r['gudang'] === '')
+        ? null
+        : json_decode((string)$r['gudang'], true);
+    $r['gudang'] = is_array($gd)
+        ? array_values(array_intersect(array_map('intval', $gd), $gudangAda))
+        : [];
+
+    if ($r['role'] === 'admin') {
+        $r['gudang_efektif'] = $gudangAda;
+    } elseif ($r['gudang']) {
+        $r['gudang_efektif'] = $r['gudang'];
+    } else {
+        $r['gudang_efektif'] = in_array(GUDANG_BAWAAN, $gudangAda, true) ? [GUDANG_BAWAAN] : [];
+    }
+    $r['gudang_label'] = implode(', ', array_map(
+        static function ($id) use ($gudangNama) { return $gudangNama[$id] ?? ('Gudang ' . $id); },
+        $r['gudang_efektif']
+    ));
+
     $r['boleh_tulis'] = $r['role'] !== 'viewer';
 }
 unset($r);
@@ -72,6 +101,7 @@ $adminAktif = (int)dbValue("SELECT COUNT(*) FROM users WHERE role = 'admin' AND 
 jsonOk([
     'rows'         => $rows,
     'total'        => count($rows),
+    'gudang_opsi'  => daftarGudang(),
     'admin_aktif'  => $adminAktif,
     'saya'         => $saya,
     'menu_options' => menuIzin(),

@@ -10,7 +10,8 @@
  *     — kalau itu terjadi, tidak ada lagi yang bisa mengelola aplikasi
  *   - admin tidak bisa menonaktifkan atau menurunkan dirinya sendiri
  *
- * Body: { id?, username, nama_lengkap, role, aktif, password?, akses?, hapus? }
+ * Body: { id?, username, nama_lengkap, role, aktif, password?, akses?, hapus?,
+ *          gudang? }
  * Saat mengubah, password kosong berarti "jangan ganti".
  *
  * `akses` adalah daftar id menu yang boleh dibuka akun ini. Array kosong
@@ -79,6 +80,31 @@ if (isset($in['hapus']) && is_array($in['hapus'])) {
  * lama tidak hidup kembali diam-diam ketika perannya kelak diubah. */
 $hapusJson = ($role !== 'operator' || !$hapus) ? null : json_encode(array_values($hapus));
 
+/* --------------------------- Hak gudang ------------------------------ */
+/* Gudang mana saja yang boleh dibuka akun ini. Daftar terpisah dari akses
+ * menu, karena keduanya pertanyaan yang berbeda: "boleh membuka menu Barang
+ * keluar" dan "boleh melihat barang keluar gudang Solo" tidak saling
+ * menyiratkan.
+ *
+ * Kosong disimpan sebagai NULL, dan NULL berarti gudang bawaan saja — bukan
+ * "semua". Lihat gudangSaya() di includes/gudang.php: bawaan "semua" akan
+ * membuka seluruh gudang untuk setiap akun lama pada deploy berikutnya tanpa
+ * ada yang memutuskan itu. */
+$gudangAda = idGudangAda();
+$gudang    = [];
+if (isset($in['gudang']) && is_array($in['gudang'])) {
+    foreach ($in['gudang'] as $g) {
+        $g = (int)$g;
+        if (in_array($g, $gudangAda, true) && !in_array($g, $gudang, true)) {
+            $gudang[] = $g;
+        }
+    }
+}
+/* Admin membuka seluruh gudang karena perannya — daftarnya tidak disimpan,
+ * supaya centang lama tidak hidup kembali diam-diam bila perannya kelak
+ * diturunkan. */
+$gudangJson = ($role === 'admin' || !$gudang) ? null : json_encode(array_values($gudang));
+
 /* ------------------------- Validasi dasar --------------------------- */
 if ($username === '' || $nama === '') {
     jsonError('Username dan nama lengkap wajib diisi.');
@@ -127,17 +153,17 @@ if ($id > 0) {
         }
         dbExec(
             'UPDATE users SET username = ?, nama_lengkap = ?, role = ?, aktif = ?, akses = ?,
-                    hapus = ?, password_hash = ?
+                    hapus = ?, gudang = ?, password_hash = ?
               WHERE id = ?',
-            [$username, $nama, $role, $aktif, $aksesJson, $hapusJson,
+            [$username, $nama, $role, $aktif, $aksesJson, $hapusJson, $gudangJson,
              password_hash($password, PASSWORD_DEFAULT), $id]
         );
     } else {
         dbExec(
             'UPDATE users SET username = ?, nama_lengkap = ?, role = ?, aktif = ?, akses = ?,
-                    hapus = ?
+                    hapus = ?, gudang = ?
               WHERE id = ?',
-            [$username, $nama, $role, $aktif, $aksesJson, $hapusJson, $id]
+            [$username, $nama, $role, $aktif, $aksesJson, $hapusJson, $gudangJson, $id]
         );
     }
 
@@ -147,6 +173,7 @@ if ($id > 0) {
         'aktif'         => $aktif,
         'akses'         => $akses ? implode(', ', $akses) : 'bawaan',
         'boleh_hapus'   => $hapusJson === null ? 'tidak ada' : implode(', ', $hapus),
+        'gudang'        => $gudangJson === null ? 'bawaan' : implode(', ', $gudang),
         'ganti_sandi'   => $password !== '',
         'sebelum'       => ['username' => $lama['username'], 'role' => $lama['role'], 'aktif' => (int)$lama['aktif']],
     ]);
@@ -165,10 +192,10 @@ if (strlen($password) < 8) {
 }
 
 dbExec(
-    'INSERT INTO users (username, password_hash, nama_lengkap, role, aktif, akses, hapus)
-     VALUES (?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO users (username, password_hash, nama_lengkap, role, aktif, akses, hapus, gudang)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
     [$username, password_hash($password, PASSWORD_DEFAULT), $nama, $role, $aktif,
-     $aksesJson, $hapusJson]
+     $aksesJson, $hapusJson, $gudangJson]
 );
 $baruId = dbLastId();
 
@@ -177,6 +204,7 @@ catatAktivitas('create', 'pengguna', $baruId, [
     'role'        => $role,
     'akses'       => $akses ? implode(', ', $akses) : 'bawaan',
     'boleh_hapus' => $hapusJson === null ? 'tidak ada' : implode(', ', $hapus),
+    'gudang'      => $gudangJson === null ? 'bawaan' : implode(', ', $gudang),
 ]);
 
 jsonOk(['id' => $baruId, 'pesan' => 'Akun "' . $username . '" dibuat.']);

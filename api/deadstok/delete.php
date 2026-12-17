@@ -33,7 +33,7 @@ if ($id <= 0) {
     jsonError('Id tidak valid.');
 }
 
-$row = dbOne('SELECT * FROM deadstok WHERE id = ? AND deleted_at IS NULL', [$id]);
+$row = dbOne('SELECT * FROM deadstok WHERE id = ? AND deleted_at IS NULL AND ' . sqlGudang(), [$id]);
 if ($row === null) {
     jsonError('Catatan deadstok tidak ditemukan.', 404);
 }
